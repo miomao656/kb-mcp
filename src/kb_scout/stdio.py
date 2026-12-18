@@ -168,3 +168,4 @@ def serve(kb: KB, token: str | None = None, stdin=None, stdout=None) -> None:
         reply = safe(msg)
         if reply is not None:
             write(reply)
+    kb.flush_queries()

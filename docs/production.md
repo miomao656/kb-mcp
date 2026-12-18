@@ -75,9 +75,11 @@ machine that owns a curated Markdown corpus (on-prem, homelab, developer worksta
 - **Multiple writers:** designate one writer host and expose read-only replicas to other consumers; use ETag-
   conditional `kb_put`/`POST /put` (`If-Match`) for agent edits, and Git/backups for human changes. External editors
   and raw file writes cannot participate in the index lock.
-- **Larger corpora:** benchmark 10k–100k docs and concurrent agents before enabling optional search top-k/snippet
-  reduction, read-connection pooling or buffered query logging; these are not required for the 1.x local-service
-  design.
+- **Larger corpora:** 1.1.0 includes deferred snippet computation for the returned window, a bounded
+  thread-safe SQLite read-connection pool and opt-in buffered query logging (`--query-log-buffer` /
+  `KB_QUERY_LOG_BUFFER=1`; records flush at 100 entries, after 1 second, or on explicit `flush_queries()`).
+  Default query logging remains synchronous for durability. Benchmark 10k–100k docs and concurrent agents
+  before increasing limits; search candidates remain capped at 200 for ranking/meta correctness.
 
 ## Timely verification
 

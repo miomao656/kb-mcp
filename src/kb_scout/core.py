@@ -7,6 +7,7 @@ find — that is the basis for curation.
 """
 from __future__ import annotations
 
+import atexit
 import contextlib
 import hashlib
 import hmac
@@ -40,6 +41,36 @@ _SECRETISH = re.compile(
     r"\s*[:=]\s*['\"]?[A-Za-z0-9+/_\-\.]{16,}"
 )
 
+
+class _PooledConnection:
+    """Connection proxy returned to the KB read pool on close instead of closing SQLite."""
+
+    __slots__ = ("_conn", "_pool", "_key", "_closed")
+
+    def __init__(self, conn: sqlite3.Connection, key: tuple, pool: KB) -> None:
+        self._conn = conn
+        self._pool = pool
+        self._key = key
+        self._closed = False
+
+    def execute(self, *args, **kwargs):
+        return self._conn.execute(*args, **kwargs)
+
+    def close(self) -> None:
+        if not self._closed:
+            self._closed = True
+            self._pool._release_read(self._conn, self._key)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        self.close()
+        return False
+
+    def __getattr__(self, name):
+        return getattr(self._conn, name)
+
 # Meta docs quote gap queries verbatim, so they satisfy an AND search even when nothing
 # documents the topic. They must never count as coverage, and they sort below real content.
 META_PREFIXES = ("kb-open-gaps", "kb-digest-")
@@ -63,6 +94,7 @@ class KB:
         token_file: str | os.PathLike[str] | None = None,
         reindex_interval: float = 30.0,
         weights: tuple[float, float, float, float] = (10.0, 5.0, 3.0, 1.0),
+        query_log_buffer: bool = False,
     ) -> None:
         self.root = pathlib.Path(root).expanduser().resolve()
         self.meta = self.root / "_meta"
@@ -76,6 +108,15 @@ class KB:
         self._doctor_cache: tuple[tuple, list[str]] | None = None
         self._gaps_cache: tuple[tuple, dict] | None = None
         self._pruned_cache: tuple[tuple, list[dict]] | None = None
+        self._db_pool: list[tuple[tuple, sqlite3.Connection]] = []
+        self._db_pool_lock = threading.Lock()
+        self._read_generation = 0
+        self.query_log_buffer = bool(query_log_buffer)
+        self._pending_queries: list[str] = []
+        self._query_log_lock = threading.Lock()
+        self._query_log_timer: threading.Timer | None = None
+        if self.query_log_buffer:
+            atexit.register(self.flush_queries)
 
     # ---------------------------------------------------------------- documents
     def _iter_paths(self):
@@ -333,10 +374,37 @@ class KB:
         return hashlib.sha1("\n".join(parts).encode()).hexdigest()
 
     def _connect(self, path: pathlib.Path, readonly: bool = True) -> sqlite3.Connection:
-        db = sqlite3.connect(path, timeout=5.0)
-        if readonly:
+        if not readonly:
+            return sqlite3.connect(path, timeout=5.0)
+        key = (str(path), self._read_generation)
+        db = None
+        with self._db_pool_lock:
+            for i, (pooled_key, conn) in enumerate(self._db_pool):
+                if pooled_key == key:
+                    db = conn
+                    del self._db_pool[i]
+                    break
+        if db is None:
+            db = sqlite3.connect(path, timeout=5.0)
             db.execute("PRAGMA query_only=1")
-        return db
+        return _PooledConnection(db, key, self)
+
+    def _release_read(self, conn: sqlite3.Connection, key: tuple) -> None:
+        with self._db_pool_lock:
+            if key == (str(self.index_path), self._read_generation) and len(self._db_pool) < 8:
+                self._db_pool.append((key, conn))
+                return
+        with contextlib.suppress(sqlite3.Error, OSError):
+            conn.close()
+
+    def _bump_read_generation(self) -> None:
+        with self._db_pool_lock:
+            self._read_generation += 1
+            old = self._db_pool
+            self._db_pool = []
+        for _key, conn in old:
+            with contextlib.suppress(sqlite3.Error, OSError):
+                conn.close()
 
     @contextlib.contextmanager
     def _file_lock(self):
@@ -375,6 +443,7 @@ class KB:
                     built = self._try_incremental(sig)
                     if built is not None:
                         self._check_at, self._built = time.time(), built
+                        self._bump_read_generation()
                         return True
                 fd, tmp_name = tempfile.mkstemp(prefix=self.index_path.name + ".",
                                                 suffix=".tmp", dir=str(self.index_path.parent))
@@ -434,6 +503,7 @@ class KB:
                     with contextlib.suppress(OSError):
                         tmp.unlink()
                 self._check_at, self._built = time.time(), built
+                self._bump_read_generation()
                 return True
 
     def _try_incremental(self, sig: str) -> str | None:
@@ -603,7 +673,7 @@ class KB:
         fetch_limit = max(200, offset + limit)
         sql = (
             "SELECT d.id, d.title, m.updated, m.domain, m.tags, m.path,"
-            " snippet(docs, 4, '', '', '…', 12), bm25(docs, ?, ?, ?, ?)"
+            " bm25(docs, ?, ?, ?, ?)"
             " FROM docs d JOIN docmeta m ON m.id = d.id WHERE docs MATCH ?" + where +
             f" ORDER BY bm25(docs, ?, ?, ?, ?) LIMIT {fetch_limit}"
         )
@@ -613,6 +683,7 @@ class KB:
         rows: list = []
         exact_n = None
         relaxed = False
+        match_expr = None
         if self.index_path.exists():
             try:
                 db = self._connect(self.index_path)
@@ -636,7 +707,7 @@ class KB:
                 rows = []
         now = time.time()
         hits = []
-        for doc_id, title, updated, dom, _tg, path, snip, score in rows:
+        for doc_id, title, updated, dom, _tg, path, score in rows:
             adj = score
             try:
                 age = max(0.0, (now - time.mktime(time.strptime(updated, "%Y-%m-%d"))) / 86400.0)
@@ -650,19 +721,41 @@ class KB:
                 "updated": updated or "",
                 "domain": dom or "",
                 "path": path,
-                "snippet": (snip or "").strip(),
+                "snippet": "",
             })
         # Meta docs (gap lists, digests) go last: they quote queries verbatim and would
         # otherwise lead the results for the very topic they say is undocumented.
         hits.sort(key=lambda h: (h["id"].startswith(META_PREFIXES), -h["score"], h["id"]))
         n = len(hits) if exact_n is None else exact_n
         window = hits[offset:offset + limit]
+        if window and match_expr:
+            snippets = self._snippets([h["id"] for h in window], match_expr)
+            for hit in window:
+                hit["snippet"] = snippets.get(hit["id"], "")
         next_offset = offset + len(window) if offset + len(window) < n else None
         out = {"query": query, "hits": window, "n": n, "returned": len(window),
                "offset": offset, "next_offset": next_offset, "relaxed": relaxed}
         if log:
             self._log_query(query, out)
         return out
+
+    def _snippets(self, ids: list[str], match_expr: str) -> dict[str, str]:
+        """Compute FTS snippets only for the returned window, not every ranked candidate."""
+        if not ids or not match_expr or not self.index_path.exists():
+            return {}
+        try:
+            db = self._connect(self.index_path)
+            try:
+                placeholders = ",".join("?" for _ in ids)
+                rows = db.execute(
+                    "SELECT d.id, snippet(docs, 4, '', '', '…', 12) FROM docs d"
+                    " WHERE docs MATCH ? AND d.id IN (" + placeholders + ")",
+                    (match_expr, *ids)).fetchall()
+            finally:
+                db.close()
+        except (OSError, sqlite3.Error):
+            return {}
+        return {str(ident): (snip or "").strip() for ident, snip in rows}
 
     def list(self, tag: str | None = None, domain: str | None = None) -> list[dict]:
         if self.index_path.exists():
@@ -722,15 +815,59 @@ class KB:
 
     def _log_query(self, query: str, out: dict) -> None:
         try:
-            self.meta.mkdir(parents=True, exist_ok=True)
-            self._rotate(self.meta / "queries.jsonl")
             rec = {"ts": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
                    "q": str(query)[:MAX_LOGGED_QUERY], "n": out["n"],
                    "top": [h["id"] for h in out["hits"][:3]]}
+            line = json.dumps(rec, ensure_ascii=False) + "\n"
+        except (TypeError, ValueError):
+            pass
+        else:
+            if not self.query_log_buffer:
+                self._write_query_lines([line])
+                return
+            start_timer = False
+            timer = None
+            with self._query_log_lock:
+                self._pending_queries.append(line)
+                if len(self._pending_queries) >= 100:
+                    flush_now = True
+                else:
+                    flush_now = False
+                    if self._query_log_timer is None:
+                        timer = threading.Timer(1.0, self._timer_flush_queries)
+                        timer.daemon = True
+                        self._query_log_timer = timer
+                        start_timer = True
+            if flush_now:
+                self.flush_queries()
+            elif start_timer and timer is not None:
+                timer.start()
+
+    def _write_query_lines(self, lines: list[str]) -> None:
+        try:
+            self.meta.mkdir(parents=True, exist_ok=True)
+            self._rotate(self.meta / "queries.jsonl")
             with open(self.meta / "queries.jsonl", "a", encoding="utf-8") as fh:
-                fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
+                fh.writelines(lines)
         except OSError:
             pass
+
+    def _timer_flush_queries(self) -> None:
+        with self._query_log_lock:
+            self._query_log_timer = None
+        self.flush_queries()
+
+    def flush_queries(self) -> None:
+        """Flush any buffered query-log records (no-op unless query_log_buffer=True)."""
+        with self._query_log_lock:
+            lines = self._pending_queries
+            self._pending_queries = []
+            timer = self._query_log_timer
+            self._query_log_timer = None
+        if timer is not None:
+            timer.cancel()
+        if lines:
+            self._write_query_lines(lines)
 
     def gaps(self, days: int = 7, limit: int = 30) -> dict:
         """Queries that matched nothing (documentation gaps) and frequent queries."""

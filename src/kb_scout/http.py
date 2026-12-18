@@ -280,3 +280,4 @@ def serve(kb: KB, bind: str = "127.0.0.1", port: int = 8117, token: str | None =
         pass
     finally:
         httpd.server_close()
+        kb.flush_queries()

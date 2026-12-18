@@ -25,6 +25,11 @@ def build_kb(args) -> KB:
     kwargs = {"index_path": args.index, "token_file": token_file}
     if interval is not None:
         kwargs["reindex_interval"] = interval
+    buffer_flag = getattr(args, "query_log_buffer", None)
+    if buffer_flag is None:
+        buffer_flag = os.environ.get("KB_QUERY_LOG_BUFFER", "").lower() in ("1", "true", "yes", "on")
+    if buffer_flag:
+        kwargs["query_log_buffer"] = True
     return KB(root, **kwargs)
 
 
@@ -37,6 +42,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--reindex-interval", type=float, default=None,
                    help="seconds between lazy staleness checks (env KB_REINDEX_INTERVAL, default 30; "
                         "0 checks every request)")
+    p.add_argument("--query-log-buffer", action="store_true", default=None,
+                   help="batch query-log appends (env KB_QUERY_LOG_BUFFER=1); flush on interval/exit")
     sub = p.add_subparsers(dest="cmd", required=True)
 
     s = sub.add_parser("search")
@@ -97,6 +104,8 @@ def main(argv: list[str] | None = None) -> int:
     except OSError as exc:
         print(f"kb-scout: {exc}", file=sys.stderr)
         return 1
+    finally:
+        kb.flush_queries()
 
 
 def _run(kb: KB, args) -> int:

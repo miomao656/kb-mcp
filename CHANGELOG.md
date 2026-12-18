@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.1.0 — 2026-12-18
+
+### Performance (optional scale work)
+
+- Search computes FTS snippets only for the returned result window instead of all 200 ranked
+  candidates; candidate count stays capped at 200 for recency/meta-sort correctness.
+- Added a bounded thread-safe SQLite read-connection pool (reused across HTTP threads/stdio sessions,
+  invalidated on reindex, max 8 idle connections).
+- Added opt-in buffered query logging: `--query-log-buffer` or `KB_QUERY_LOG_BUFFER=1`; records flush
+  at 100 entries or after 1 second, plus explicit `flush_queries()` and CLI/server shutdown. Default
+  remains synchronous append for durability.
+- 10k-doc local benchmark: reindex 1.19 s; search (8 hits, common term) 19.45 ms; targeted term 0.08 ms;
+  list 17.6 ms; stats 11.5 ms.
+
 ## 1.0.1 — 2026-12-18
 
 ### Fixed

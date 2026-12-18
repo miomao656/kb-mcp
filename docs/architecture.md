@@ -54,14 +54,16 @@ adjusted = bm25 * (1 + 0.10 * exp(-age_days / 90))
 ```
 
 Scores are exposed as `score` (higher = better). At least the first 200 matches (or `offset + limit`, if larger) are
-read for snippets/boosts; if a query (or a filter) can match more, a `count(*)` query supplies the exact `n`. Filters
-are applied in SQL, before the scan cap, so a rare tag cannot be buried behind common ones.
+read for boosts/ranking; snippets are computed only for the returned result window. If a query (or a filter) can
+match more, a `count(*)` query supplies the exact `n`. Filters are applied in SQL, before the scan cap, so a rare tag
+cannot be buried behind common ones.
 
 ## Concurrency and failure behaviour
 
 - One `KB` instance per process; index rebuilds take an in-process lock plus a cross-process file lock (POSIX
-  `flock`; a unique temp index is used everywhere), and SQLite connections are opened per read and closed
-  immediately (`PRAGMA query_only`). The HTTP server is threaded, so many agents can read concurrently.
+  `flock` or Windows `msvcrt`; a unique temp index is used everywhere). Read-only SQLite connections are reused
+  from a bounded thread-safe pool (`PRAGMA query_only`) and invalidated on reindex; the HTTP server is threaded, so
+  many agents can read concurrently.
 - `put` writes UTF-8 through a temp file + fsync + `os.replace`; it can return the current `etag`, and accepts an
   optional `etag`/`If-Match` to reject a stale overwrite with 409. Omitting the etag keeps last-writer-wins.
 - Query logging and deletion auditing are best-effort: an I/O error there never fails the request, and both files are
