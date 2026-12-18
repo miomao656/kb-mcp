@@ -24,6 +24,10 @@ try:
     import fcntl
 except ImportError:  # pragma: no cover - Windows has no fcntl
     fcntl = None
+try:
+    import msvcrt
+except ImportError:  # pragma: no cover - POSIX has no msvcrt
+    msvcrt = None
 
 from .frontmatter import as_list, parse
 
@@ -64,7 +68,7 @@ class KB:
         self.meta = self.root / "_meta"
         self.index_path = pathlib.Path(index_path) if index_path else self.meta / "index.db"
         self.token_file = pathlib.Path(token_file) if token_file else self.meta / "token"
-        self.reindex_interval = reindex_interval
+        self.reindex_interval = max(0.0, float(reindex_interval))
         self.weights = weights
         self._lock = threading.Lock()
         self._check_at = 0.0
@@ -343,10 +347,19 @@ class KB:
         try:
             if fcntl is not None:
                 fcntl.flock(fd, fcntl.LOCK_EX)
+            elif msvcrt is not None:  # pragma: no cover - Windows-only branch
+                if os.fstat(fd).st_size == 0:
+                    os.write(fd, b"\0")
+                os.lseek(fd, 0, os.SEEK_SET)
+                msvcrt.locking(fd, msvcrt.LK_LOCK, 1)
             yield
         finally:
             if fcntl is not None:
                 fcntl.flock(fd, fcntl.LOCK_UN)
+            elif msvcrt is not None:  # pragma: no cover - Windows-only branch
+                with contextlib.suppress(OSError):
+                    os.lseek(fd, 0, os.SEEK_SET)
+                    msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
             os.close(fd)
 
     def reindex(self, force: bool = True) -> bool:

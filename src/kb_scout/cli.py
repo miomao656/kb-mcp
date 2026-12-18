@@ -14,7 +14,18 @@ from .core import KB
 def build_kb(args) -> KB:
     root = args.root or os.environ.get("KB_ROOT") or os.path.expanduser("~/.kb")
     token_file = args.token_file or os.environ.get("KB_TOKEN_FILE")
-    return KB(root, index_path=args.index, token_file=token_file)
+    interval = getattr(args, "reindex_interval", None)
+    if interval is None:
+        raw_interval = os.environ.get("KB_REINDEX_INTERVAL")
+        if raw_interval is not None:
+            try:
+                interval = float(raw_interval)
+            except ValueError:
+                interval = None
+    kwargs = {"index_path": args.index, "token_file": token_file}
+    if interval is not None:
+        kwargs["reindex_interval"] = interval
+    return KB(root, **kwargs)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -23,6 +34,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--root", help="documents directory (env KB_ROOT, default ~/.kb)")
     p.add_argument("--index", help="SQLite index path (default <root>/_meta/index.db)")
     p.add_argument("--token-file", help="write token file (writes disabled without one)")
+    p.add_argument("--reindex-interval", type=float, default=None,
+                   help="seconds between lazy staleness checks (env KB_REINDEX_INTERVAL, default 30; "
+                        "0 checks every request)")
     sub = p.add_subparsers(dest="cmd", required=True)
 
     s = sub.add_parser("search")

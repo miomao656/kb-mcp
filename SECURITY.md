@@ -29,8 +29,9 @@ Supported releases: only the latest **1.x** line receives security fixes.
   `KB_ROOT` itself is resolved on startup.
 - **Secrets in documents are not automatically redacted.** `doctor` and the secret-like-line heuristic are best-effort
   diagnostics, not a guarantee; never store secrets in KB documents. Reference a secret-manager path instead.
-- **SQLite is a local derived cache.** The index is rebuilt/incrementally updated with a file lock on POSIX (Windows
-  does not have the cross-process `flock` guarantee; use one writer). Keep backups of Markdown, not merely the index.
+- **SQLite is a local derived cache.** The index is rebuilt/incrementally updated with a file lock (POSIX `flock`,
+  Windows `msvcrt` byte-range lock). Writes to Markdown from external processes are not coordinated; designate a
+  single writer. Keep backups of Markdown, not merely the index.
 
 ## Known limitations
 

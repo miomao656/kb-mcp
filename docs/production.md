@@ -6,8 +6,8 @@ machine that owns a curated Markdown corpus (on-prem, homelab, developer worksta
 ## Supported environment
 
 - Python **3.10–3.14**, standard library only (SQLite must be built with FTS5; `kb-scout doctor` checks the basics).
-- Linux and macOS are the primary targets; Windows works but the cross-process index lock uses POSIX `flock` only,
-  so run a single writer on Windows.
+- Linux and macOS are the primary targets; Windows uses an `msvcrt` byte-range lock alongside the POSIX `flock`
+  path. The index lock coordinates kb-scout processes; external Markdown writers are not coordinated.
 - One authoritative Markdown tree per `KB_ROOT`. Git/file backups are the source-of-truth backup; `_meta/` is derived
   operational state (index, query log, prune log, token).
 
@@ -33,7 +33,9 @@ machine that owns a curated Markdown corpus (on-prem, homelab, developer worksta
    - Build the index with `kb-scout --root ... reindex` after bulk imports. Normal searches/list/stats rebuild lazily
      and update changed documents incrementally (schema versioned; old/corrupt indexes fall back to full rebuild).
    - Search/list/stats reflect the index snapshot: external edits can take up to the 30s lazy interval to appear;
-     writes through `kb-scout put`/`delete` update the index immediately. Call `reindex` after large external changes.
+     writes through `kb-scout put`/`delete` update the index immediately. For a service that must notice external
+     edits immediately, set `KB_REINDEX_INTERVAL=0` or pass `--reindex-interval 0` (each request checks the tree
+     signature, trading CPU for freshness). Call `reindex` after large external changes.
    - Do not copy `_meta/index.db` between hosts as truth; copy Markdown and rebuild. Writes are atomic on POSIX and
      ETag-conditional; use `kb_show.etag` → `kb_put.etag` for agent edits. Multiple filesystem writers are not
      coordinated — designate one writer host (read-only replicas are fine).
@@ -62,6 +64,20 @@ machine that owns a curated Markdown corpus (on-prem, homelab, developer worksta
      state and a one-minute time bucket (so old queries age out).
    - Do not run multiple writers or multiple independent indexes against one tree unless you accept eventual/last
      writer wins; no user accounts/per-doc ACLs exist.
+
+## Remedies for shared or high-scale deployments
+
+- **Immediate external-edit visibility:** set `KB_REINDEX_INTERVAL=0` / `--reindex-interval 0` for the service, or
+  call `kb-scout reindex` after bulk changes. The default is a 30-second lazy signature check.
+- **Multiple users / per-document access control:** keep one `KB_ROOT` per user or team, front each service with an
+  authenticated TLS reverse proxy (OIDC, SSO, mTLS), and route to the appropriate root/service. kb-scout
+  intentionally has no accounts or per-document ACLs; add them at the gateway, not in the core.
+- **Multiple writers:** designate one writer host and expose read-only replicas to other consumers; use ETag-
+  conditional `kb_put`/`POST /put` (`If-Match`) for agent edits, and Git/backups for human changes. External editors
+  and raw file writes cannot participate in the index lock.
+- **Larger corpora:** benchmark 10k–100k docs and concurrent agents before enabling optional search top-k/snippet
+  reduction, read-connection pooling or buffered query logging; these are not required for the 1.x local-service
+  design.
 
 ## Timely verification
 

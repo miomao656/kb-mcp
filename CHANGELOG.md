@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.0.1 — 2026-12-18
+
+### Fixed
+
+- Cross-process index locking now has a Windows `msvcrt` fallback alongside POSIX `flock`.
+- `reindex_interval` is configurable from the CLI (`--reindex-interval`) and `KB_REINDEX_INTERVAL`
+  environment variable, allowing a long-running service to check external edits immediately (0) rather
+  than waiting for the 30-second lazy interval.
+
+### Documentation
+
+- Production guide covers platform lock behavior, freshness configuration, and remediation options for
+  multi-user, multi-writer and larger-corpus deployments.
+
 ## 1.0.0 — 2026-12-18
 
 ### Production readiness
