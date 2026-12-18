@@ -3,8 +3,8 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "kb-mcp"
-version = "0.3.0"
+name = "kb-scout"
+version = "0.4.0"
 description = "Zero-dependency markdown knowledge base: SQLite FTS5 search + MCP server (stdio and HTTP) for any agent harness."
 readme = "README.md"
 license = { text = "MIT" }
@@ -23,14 +23,14 @@ dependencies = []
 dev = ["pytest>=8", "pytest-cov>=5", "ruff>=0.6"]
 
 [project.scripts]
-kb-mcp = "kb_mcp.cli:main"
+kb-scout = "kb_scout.cli:main"
 
 [project.urls]
-Homepage = "https://github.com/miomao656/kb-mcp"
-Issues = "https://github.com/miomao656/kb-mcp/issues"
+Homepage = "https://github.com/miomao656/kb-scout"
+Issues = "https://github.com/miomao656/kb-scout/issues"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/kb_mcp"]
+packages = ["src/kb_scout"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

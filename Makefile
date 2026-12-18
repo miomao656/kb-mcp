@@ -10,10 +10,10 @@ lint:               ## ruff
 	uv run ruff check src tests
 
 cov:                ## suite + coverage gate
-	uv run pytest --cov=kb_mcp --cov-report=term-missing --cov-fail-under=95
+	uv run pytest --cov=kb_scout --cov-report=term-missing --cov-fail-under=95
 
 serve:              ## serve this checkout on :8117
-	uv run kb-mcp serve
+	uv run kb-scout serve
 
 build:              ## wheel + sdist into dist/
 	uv build

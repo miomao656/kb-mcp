@@ -14,11 +14,11 @@ from http.server import ThreadingHTTPServer
 
 import pytest
 
-import kb_mcp.cli as cli
-import kb_mcp.http as http_mod
-import kb_mcp.stdio as stdio_mod
-from kb_mcp import KB
-from kb_mcp.tools import TOOLS, dispatch
+import kb_scout.cli as cli
+import kb_scout.http as http_mod
+import kb_scout.stdio as stdio_mod
+from kb_scout import KB
+from kb_scout.tools import TOOLS, dispatch
 
 DOC = "---\nid: %s\ntitle: %s\nupdated: 2026-01-01\ntags: [%s]\nhosts: [lab]\n---\n\n%s"
 
@@ -413,7 +413,7 @@ def test_uc_cli_reindex_failure_exit_one(tmp_path, monkeypatch, capsys):
 def test_uc_cli_version_and_env_root(monkeypatch, capsys, tmp_path):
     with pytest.raises(SystemExit) as exc:
         cli.main(["--version"])
-    assert exc.value.code == 0 and "kb-mcp" in capsys.readouterr().out
+    assert exc.value.code == 0 and "kb-scout" in capsys.readouterr().out
     monkeypatch.setenv("KB_ROOT", str(tmp_path))
     args = type("A", (), {"root": None, "index": None, "token_file": None})()
     assert cli.build_kb(args).root == tmp_path.resolve()

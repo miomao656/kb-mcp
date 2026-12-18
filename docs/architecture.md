@@ -1,6 +1,6 @@
 # Architecture
 
-kb-mcp is deliberately small: **markdown files are the source of truth, the SQLite index is disposable**, and every
+kb-scout is deliberately small: **markdown files are the source of truth, the SQLite index is disposable**, and every
 consumer (stdio MCP, HTTP MCP, REST, CLI, dashboard) goes through the same `KB` object.
 
 ```
@@ -32,11 +32,11 @@ markdown tree (your docs, in git if you like)
 1. `search`/`reindex` computes a signature over every document (`path:mtime_ns:size`) — cheap, no hashing of bodies.
 2. If the signature differs from `meta.sig` (and the check interval, 30 s, has elapsed), a **new index is built in a
    temp file and atomically `os.replace`d** over the old one, so readers never see a half-built index.
-3. With `force=False` (the default for `kb-mcp reindex`) an unchanged tree is a no-op; `--force` always rebuilds.
+3. With `force=False` (the default for `kb-scout reindex`) an unchanged tree is a no-op; `--force` always rebuilds.
 4. A corrupt index is treated as stale: it is rebuilt on the next search rather than raising.
 
 There is no daemon and no filesystem watcher. Worst case a freshly written document appears in search after 30 s, or
-immediately after an explicit `kb-mcp reindex`.
+immediately after an explicit `kb-scout reindex`.
 
 ## Ranking
 

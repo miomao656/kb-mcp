@@ -27,7 +27,7 @@
     </g>
   </g>
   <g font-family="ui-sans-serif, -apple-system, 'Segoe UI', Inter, Helvetica, Arial, sans-serif">
-    <text x="460" y="268" font-size="96" font-weight="700" fill="#f8fafc">kb-mcp</text>
+    <text x="460" y="268" font-size="96" font-weight="700" fill="#f8fafc">kb-scout</text>
     <text x="462" y="330" font-size="34" fill="#94a3b8">zero-dependency markdown knowledge base</text>
     <text x="462" y="392" font-size="28" fill="#67e8f9">SQLite FTS5 search  ·  MCP stdio + HTTP  ·  CLI</text>
   </g>

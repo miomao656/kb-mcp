@@ -1,7 +1,7 @@
 import io
 import json
 
-from kb_mcp.stdio import serve
+from kb_scout.stdio import serve
 
 
 def _session(kb, messages):

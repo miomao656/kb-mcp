@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.4.0 — 2026-12-18
+
+### Changed
+
+- Renamed the project, distribution and import package from `kb-mcp` / `kb_mcp` to **`kb-scout` / `kb_scout`**
+  to avoid the existing unrelated PyPI project named `kb-mcp`. The CLI is now `kb-scout`; existing
+  `kb-mcp` installations are not upgraded in place.
+- README adds a short positioning comparison against Basic Memory, markdown-vault-mcp and heavier
+  RAG/second-brain products.
+
+All 0.3.0 security, request-validation, ETag/atomic-write, indexing and MCP 2026-07-28 changes are included.
+
 ## 0.3.0 — 2026-12-18
 
 ### Added
@@ -56,19 +68,19 @@ Review pass: correctness, protocol completeness, coverage, install and docs.
   lists instead of `-32601`, so strict MCP clients (and DSH) can mount the server without probe errors.
 - **Tag/domain search filters were applied after the 200-row scan cap**, so a rare tag could be silently missed;
   filters now run in SQL and the exact `n` is computed with the same filters.
-- **`kb-mcp reindex` always rebuilt**; it is now incremental by default with `--force` to rebuild.
+- **`kb-scout reindex` always rebuilt**; it is now incremental by default with `--force` to rebuild.
 - **Malformed chunked request bodies returned 202**; they are now `400`, and bodies over 2 MB are refused with `413`
   for `/mcp`, `/put` and `/delete`.
 - REST write endpoints honour the documented model: `POST /put` / `POST /delete` require the token header, while
   `serve --token` only supplies the MCP `kb_put` fallback (the CLI help said otherwise).
-- CLI `put` reads files as UTF-8 explicitly, and `kb-mcp show` now prints id/updated/path/tags alongside the body.
+- CLI `put` reads files as UTF-8 explicitly, and `kb-scout show` now prints id/updated/path/tags alongside the body.
 
 ### Added
 
 - `kb_show {max_chars}` (and `GET /show?max_chars=`) to truncate huge documents for small context windows.
 - HTTP SSE response when `POST /mcp` is called with `Accept: text/event-stream`.
-- Shared protocol helpers (`src/kb_mcp/protocol.py`).
-- `install.sh` (uv → pipx → pip, optional `--systemd` unit), `deploy/kb-mcp.service`, `Makefile`, this review's
+- Shared protocol helpers (`src/kb_scout/protocol.py`).
+- `install.sh` (uv → pipx → pip, optional `--systemd` unit), `deploy/kb-scout.service`, `Makefile`, this review's
   `USE-CASES.md` and `docs/{architecture,mcp,deployment,operations}.md`.
 - CI: ruff, coverage gate, `bash -n install.sh`, and a build step on Python 3.10–3.13.
 
@@ -84,7 +96,7 @@ Deletions and a dashboard.
 
 ### Added
 
-- **`KB.delete()` / `POST /delete` / `kb-mcp delete <id>`** — remove one document, token-gated like `put`, with
+- **`KB.delete()` / `POST /delete` / `kb-scout delete <id>`** — remove one document, token-gated like `put`, with
   proper status codes (403 bad token, 404 missing). Every deletion is audited to `<root>/_meta/pruned.jsonl`
   (id, path, reason, timestamp); `GET /pruned` and `KB.pruned()` read the log back. The index rebuilds after a
   delete, so search never returns a ghost. The MCP tool surface intentionally has **no** delete tool: removing

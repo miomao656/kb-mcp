@@ -21,7 +21,7 @@ def negotiate(requested: object) -> str:
 
 
 def empty_listing(method: str) -> dict:
-    """kb-mcp exposes tools only; answer the resource/prompt listings instead of erroring."""
+    """kb-scout exposes tools only; answer the resource/prompt listings instead of erroring."""
     return {_EMPTY[method]: []}
 
 

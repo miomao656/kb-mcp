@@ -9,10 +9,10 @@ import urllib.error
 import urllib.request
 from http.server import ThreadingHTTPServer
 
-from kb_mcp import KB
-from kb_mcp import http as http_mod
-from kb_mcp import stdio as stdio_mod
-from kb_mcp.protocol import LEGACY_PROTOCOL, PROTOCOL, SUPPORTED
+from kb_scout import KB
+from kb_scout import http as http_mod
+from kb_scout import stdio as stdio_mod
+from kb_scout.protocol import LEGACY_PROTOCOL, PROTOCOL, SUPPORTED
 
 DOC = "---\nid: %s\ntitle: %s\nupdated: 2026-01-01\ntags: [%s]\nkeywords: [%s]\n---\n\n%s"
 MODERN_META = {
@@ -268,7 +268,7 @@ def test_modern_protocol_discovery_and_stateless_tools(tmp_path):
     result = discover["result"]
     assert result["resultType"] == "complete"
     assert set(result["supportedVersions"]) == set(SUPPORTED)
-    assert result["_meta"]["io.modelcontextprotocol/serverInfo"]["name"] == "kb-mcp"
+    assert result["_meta"]["io.modelcontextprotocol/serverInfo"]["name"] == "kb-scout"
     listed = stdio_mod.handle(kb, {"id": 2, "method": "tools/list",
                                   "params": {"_meta": MODERN_META}}, None)["result"]
     assert listed["resultType"] == "complete" and listed["tools"]
@@ -296,7 +296,7 @@ def test_modern_protocol_discovery_and_stateless_tools(tmp_path):
 
 def test_protocol_validation_branches_and_stdio_exception(tmp_path, monkeypatch):
     kb = _kb(tmp_path)
-    from kb_mcp.protocol import modern_version, validate_modern
+    from kb_scout.protocol import modern_version, validate_modern
     assert modern_version({"params": {}}) is None
     assert modern_version({"params": {"_meta": {}}}) is None
     assert validate_modern({"method": "tools/list", "params": "bad"})["code"] == -32602

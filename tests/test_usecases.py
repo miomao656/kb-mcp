@@ -9,9 +9,9 @@ import pathlib
 import sqlite3
 import time
 
-from kb_mcp import KB
-from kb_mcp.frontmatter import as_list, parse
-from kb_mcp.protocol import LEGACY_PROTOCOL, PROTOCOL, SUPPORTED, empty_listing, negotiate
+from kb_scout import KB
+from kb_scout.frontmatter import as_list, parse
+from kb_scout.protocol import LEGACY_PROTOCOL, PROTOCOL, SUPPORTED, empty_listing, negotiate
 
 
 # --------------------------------------------------------------- fixtures

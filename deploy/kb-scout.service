@@ -1,0 +1,18 @@
+# kb-scout as a user service.
+#   install -Dm644 deploy/kb-scout.service ~/.config/systemd/user/kb-scout.service
+#   systemctl --user daemon-reload && systemctl --user enable --now kb-scout
+# For a system-wide service use User= in a root-owned /etc/systemd/system unit.
+[Unit]
+Description=kb-scout — markdown knowledge base (MCP stdio + HTTP)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+Environment=KB_ROOT=%h/.kb
+ExecStart=%h/.local/bin/kb-scout --root %h/.kb serve --bind 127.0.0.1 --port 8117 --quiet
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target

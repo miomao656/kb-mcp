@@ -1,24 +1,27 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/logo-dark.svg">
-    <img src="assets/logo.svg" alt="kb-mcp" width="140">
+    <img src="assets/logo.svg" alt="kb-scout" width="140">
   </picture>
 </p>
 
-# kb-mcp
+# kb-scout
 
 **A zero-dependency markdown knowledge base for agent harnesses** — SQLite FTS5 search over a folder of markdown
 files, exposed as an MCP server (stdio + HTTP), a CLI, a REST API and a dashboard.
+
+*Previously `kb-mcp`; renamed to avoid a PyPI name collision. The package/import name is now `kb-scout` /
+`kb_scout`.*
 
 Markdown is the source of truth. The index is disposable. No database server, no embeddings, no background daemon,
 no Python dependencies.
 
 ```bash
 ./install.sh                              # one command: uv → pipx → pip --user
-kb-mcp --root ~/kb serve --port 8117      # MCP + REST + dashboard
+kb-scout --root ~/kb serve --port 8117      # MCP + REST + dashboard
 ```
 
-[![ci](https://github.com/miomao656/kb-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/miomao656/kb-mcp/actions/workflows/ci.yml)
+[![ci](https://github.com/miomao656/kb-scout/actions/workflows/ci.yml/badge.svg)](https://github.com/miomao656/kb-scout/actions/workflows/ci.yml)
 
 ## What you get
 
@@ -44,8 +47,8 @@ kb-mcp --root ~/kb serve --port 8117      # MCP + REST + dashboard
 Or straight from the release / git:
 
 ```bash
-uv tool install "git+https://github.com/miomao656/kb-mcp"
-python3 -m pip install --user https://github.com/miomao656/kb-mcp/releases/download/v0.3.0/kb_mcp-0.3.0-py3-none-any.whl
+uv tool install "git+https://github.com/miomao656/kb-scout"
+python3 -m pip install --user https://github.com/miomao656/kb-scout/releases/download/v0.4.0/kb_scout-0.4.0-py3-none-any.whl
 ```
 
 Python 3.10+, stdlib only.
@@ -63,22 +66,41 @@ tags: [net]
 The gateway runs the DNS resolver on port 53.
 MD
 
-kb-mcp --root ~/kb reindex
-kb-mcp --root ~/kb search "dns resolver"     # ranked hits + snippets
-kb-mcp --root ~/kb serve --port 8117         # MCP + REST + dashboard on :8117
+kb-scout --root ~/kb reindex
+kb-scout --root ~/kb search "dns resolver"     # ranked hits + snippets
+kb-scout --root ~/kb serve --port 8117         # MCP + REST + dashboard on :8117
 ```
 
 ## Connect an agent
 
 | harness | config |
 |---|---|
-| DSH | `@deepseek-ai/dsh-mcp-client` entry, `command: kb-mcp`, `args: ["--root", "/home/me/kb", "mcp"]` |
-| pi | `pi mcp add kb -- kb-mcp --root /home/me/kb mcp` |
-| opencode | `opencode mcp add kb --global -- kb-mcp --root /home/me/kb mcp` |
-| generic | `{"mcpServers": {"kb": {"command": "kb-mcp", "args": ["--root", "/home/me/kb", "mcp"]}}}` |
+| DSH | `@deepseek-ai/dsh-mcp-client` entry, `command: kb-scout`, `args: ["--root", "/home/me/kb", "mcp"]` |
+| pi | `pi mcp add kb -- kb-scout --root /home/me/kb mcp` |
+| opencode | `opencode mcp add kb --global -- kb-scout --root /home/me/kb mcp` |
+| generic | `{"mcpServers": {"kb": {"command": "kb-scout", "args": ["--root", "/home/me/kb", "mcp"]}}}` |
 | HTTP-only | `{ "url": "http://127.0.0.1:8117/mcp" }` |
 
 Tool names appear as `kb_search`/`kb_show` (or `mcp__kb__kb_search` in DSH).
+
+## Why kb-scout?
+
+`kb-scout` is for small, trustworthy, human-curated docs that agents need to find reliably on the machine that
+owns them. It is a deliberate contrast to heavier memory and RAG products:
+
+- **vs [Basic Memory](https://github.com/basicmachines-co/basic-memory):** no required model/embedding stack,
+  no account or cloud, MIT instead of AGPL, deterministic results and one tiny service. Basic Memory is the
+  better choice if you want automatic memory, a semantic knowledge graph, cloud sync/teams, or reranking.
+- **vs [markdown-vault-mcp](https://github.com/pvliesdonk/markdown-vault-mcp):** no Python dependencies,
+  no vector store or auth/heavy server setup; search and curation stay small. Choose markdown-vault-mcp for
+  hybrid recall, link/citation analysis, rich writes, OIDC and Git-integrated vault workflows.
+- **vs Khoj / RAGFlow / AnythingLLM:** no document ingestion pipeline, chat UI or model hosting; `kb-scout`
+  is a narrow tool an agent calls, not a second brain you operate.
+
+The distinctive loop is **queries your agents made that found nothing**: `kb_gaps` turns misses into a
+documentation backlog. If you want a small, offline-capable, auditable KB for agents without a model in the
+read path, this is the trade-off. If you need natural-language recall over a large corpus, choose a semantic
+system instead.
 
 ## Docs
 
@@ -93,14 +115,14 @@ Tool names appear as `kb_search`/`kb_show` (or `mcp__kb__kb_search` in DSH).
 | [USE-CASES.md](USE-CASES.md) | supported contract: 52 use cases → the test proving each |
 | [CHANGELOG.md](CHANGELOG.md) | version history |
 
-Writes (opt-in): create `<root>/_meta/token`, then `kb-mcp put`/`POST /put` (REST requires `X-KB-Token`).
+Writes (opt-in): create `<root>/_meta/token`, then `kb-scout put`/`POST /put` (REST requires `X-KB-Token`).
 Pass `--etag` / `etag` / `If-Match` to make an update conditional on the current document version.
 The dashboard is read-only until a token is entered. Bind to localhost or put it behind your own auth.
 
 ## Development
 
 ```bash
-uv run pytest --cov=kb_mcp --cov-branch  # 128 tests, 100 % statement / 99 % branch (gate 95 %)
+uv run pytest --cov=kb_scout --cov-branch  # 128 tests, 100 % statement / 99 % branch (gate 95 %)
 uv run ruff check src tests
 bash -n install.sh
 ```

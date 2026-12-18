@@ -1,7 +1,7 @@
 import pytest
 
-from kb_mcp import __version__
-from kb_mcp.cli import main
+from kb_scout import __version__
+from kb_scout.cli import main
 
 
 def test_cli_delete_roundtrip(vault):

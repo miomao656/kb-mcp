@@ -4,7 +4,7 @@ import urllib.error
 import urllib.request
 from http.server import ThreadingHTTPServer
 
-from kb_mcp.http import make_handler
+from kb_scout.http import make_handler
 
 
 def _serve(kb):
@@ -75,7 +75,7 @@ def test_dashboard_and_read_endpoints(vault):
         r = urllib.request.urlopen(base + "/", timeout=5)
         html = r.read().decode()
         assert r.status == 200 and r.headers["Content-Type"].startswith("text/html")
-        assert "kb-mcp" in html and "/delete" in html
+        assert "kb-scout" in html and "/delete" in html
         assert urllib.request.urlopen(base + "/ui", timeout=5).status == 200
         assert json.load(urllib.request.urlopen(base + "/pruned", timeout=5)) == []
         assert "problems" in json.load(urllib.request.urlopen(base + "/doctor", timeout=5))

@@ -9,10 +9,10 @@ import socket
 import threading
 from http.server import ThreadingHTTPServer
 
-import kb_mcp.cli as cli
-import kb_mcp.http as http_mod
-import kb_mcp.stdio as stdio_mod
-from kb_mcp import KB
+import kb_scout.cli as cli
+import kb_scout.http as http_mod
+import kb_scout.stdio as stdio_mod
+from kb_scout import KB
 
 DOC = "---\nid: %s\ntitle: %s\nupdated: %s\n---\n\n%s"
 
@@ -131,7 +131,7 @@ def test_uc_http_serve_prints_banner(tmp_path, capsys, monkeypatch):
 
     monkeypatch.setattr(http_mod, "ThreadingHTTPServer", lambda *a, **k: FakeServer())
     http_mod.serve(KB(tmp_path), port=0)
-    assert "kb-mcp listening" in capsys.readouterr().out
+    assert "kb-scout listening" in capsys.readouterr().out
 
 
 def test_uc_stdio_ignores_messages_without_method(vault):

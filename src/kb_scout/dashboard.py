@@ -1,4 +1,4 @@
-"""Browser dashboard for a running kb-mcp server — one self-contained HTML page.
+"""Browser dashboard for a running kb-scout server — one self-contained HTML page.
 
 No build step, no CDN, no framework: the page talks to the same REST endpoints the
 CLI uses (``/stats``, ``/list``, ``/search``, ``/show``, ``/gaps``, ``/doctor``,
@@ -13,7 +13,7 @@ DASHBOARD_HTML = """<!doctype html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="icon" href="data:,">
-<title>kb-mcp</title>
+<title>kb-scout</title>
 <style>
   :root {
     --bg: #131417; --surface: #1a1c20; --raised: #202329;
@@ -132,7 +132,7 @@ DASHBOARD_HTML = """<!doctype html>
 <body>
 <div class="wrap">
   <header>
-    <div class="brand"><span class="dot" id="idx-dot"></span>kb-mcp</div>
+    <div class="brand"><span class="dot" id="idx-dot"></span>kb-scout</div>
     <div class="meta" id="root-meta">—</div>
     <div class="grow"></div>
     <div class="token-box">

@@ -1,7 +1,7 @@
 # MCP integration
 
-kb-mcp speaks the Model Context Protocol over **stdio** (what harnesses spawn) and **streamable HTTP** (what remote
-agents and Open WebUI use). Both transports share one tool surface from `kb_mcp/tools.py`; a tool call behaves the
+kb-scout speaks the Model Context Protocol over **stdio** (what harnesses spawn) and **streamable HTTP** (what remote
+agents and Open WebUI use). Both transports share one tool surface from `kb_scout/tools.py`; a tool call behaves the
 same on either.
 
 ## Tools
@@ -15,7 +15,7 @@ same on either.
 | `kb_stats` | — | JSON: doc count, bytes, domains, tags, index path/build time, query+prune counts |
 | `kb_put` | `text` (full markdown incl. frontmatter), optional `etag` | JSON `{ok, id, path, etag}` or `{ok:false, code, error}`; needs a write token; stale `etag` gives 409 |
 
-There is deliberately **no delete tool**: removing documents is an operator action (`kb-mcp delete`, `POST /delete`).
+There is deliberately **no delete tool**: removing documents is an operator action (`kb-scout delete`, `POST /delete`).
 
 ## Wire protocol
 
@@ -43,26 +43,26 @@ There is deliberately **no delete tool**: removing documents is an operator acti
   "mcpServers": {
     "kb": {
       "command": "uvx",
-      "args": ["--from", "git+https://github.com/miomao656/kb-mcp", "kb-mcp",
+      "args": ["--from", "git+https://github.com/miomao656/kb-scout", "kb-scout",
                "--root", "/home/me/kb", "mcp"]
     }
   }
 }
 ```
 
-If the package is installed (`./install.sh`), use `{"command": "kb-mcp", "args": ["--root", "/home/me/kb", "mcp"]}`.
+If the package is installed (`./install.sh`), use `{"command": "kb-scout", "args": ["--root", "/home/me/kb", "mcp"]}`.
 Harness-specific notes:
 
 - **DSH**: mount through `@deepseek-ai/dsh-mcp-client` in `~/.dsh/cordis.patch.yml` with `serverName: kb`,
-  `transport: stdio`, `command: kb-mcp`, `args: ["--root", "/home/me/kb", "mcp"]`. Tool names become
+  `transport: stdio`, `command: kb-scout`, `args: ["--root", "/home/me/kb", "mcp"]`. Tool names become
   `mcp__kb__kb_search` etc.
-- **pi**: `pi mcp add kb -- kb-mcp --root /home/me/kb mcp`.
-- **opencode**: `opencode mcp add kb --global -- kb-mcp --root /home/me/kb mcp`.
+- **pi**: `pi mcp add kb -- kb-scout --root /home/me/kb mcp`.
+- **opencode**: `opencode mcp add kb --global -- kb-scout --root /home/me/kb mcp`.
 
 ## HTTP
 
 ```sh
-kb-mcp --root ~/kb serve --bind 127.0.0.1 --port 8117
+kb-scout --root ~/kb serve --bind 127.0.0.1 --port 8117
 curl -s localhost:8117/mcp -H 'content-type: application/json' \
      -d '{"jsonrpc":"2.0","id":1,"method":"tools/call",
           "params":{"name":"kb_search","arguments":{"query":"dns gateway"}}}'

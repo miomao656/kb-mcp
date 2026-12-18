@@ -1,9 +1,9 @@
-# kb-mcp — use cases and how each one is covered
+# kb-scout — use cases and how each one is covered
 
-Scope: `kb-mcp` is a **library** (`kb_mcp.KB`), a **CLI** (`kb-mcp …`), and a **server** (MCP over stdio and HTTP,
+Scope: `kb-scout` is a **library** (`kb_scout.KB`), a **CLI** (`kb-scout …`), and a **server** (MCP over stdio and HTTP,
 plus a read-only dashboard). Every row below is either covered by a named test or explicitly out of scope.
 
-Verification for the whole table: `uv run pytest --cov=kb_mcp --cov-branch` → **128 tests, 100 % statement / 99 % branch coverage**
+Verification for the whole table: `uv run pytest --cov=kb_scout --cov-branch` → **128 tests, 100 % statement / 99 % branch coverage**
 (`--cov-fail-under=95` in CI). Test names live in `tests/test_usecases.py`,
 `tests/test_usecases_transports.py`, `tests/test_usecases_edges.py` and the older focused modules.
 
@@ -11,12 +11,12 @@ Verification for the whole table: `uv run pytest --cov=kb_mcp --cov-branch` → 
 
 | Actor | Entry point |
 |---|---|
-| coding agent (any harness) | stdio MCP: spawn `kb-mcp --root <dir> mcp` |
+| coding agent (any harness) | stdio MCP: spawn `kb-scout --root <dir> mcp` |
 | agent that only speaks HTTP | streamable HTTP MCP: `POST /mcp` |
 | script / cron / `kb` CLI | REST: `/search /show /list /gaps /stats /health /doctor /pruned` |
 | human curator | dashboard at `/`, CLI (`search`, `show`, `list`, `put`, `delete`, `gaps`, `stats`, `doctor`, `reindex`) |
 | operator | `install.sh`, systemd unit, `deploy/` |
-| another program | `import kb_mcp; KB(root).search(...)` |
+| another program | `import kb_scout; KB(root).search(...)` |
 
 ## 1. Find things (read path)
 
@@ -26,7 +26,7 @@ Verification for the whole table: `uv run pytest --cov=kb_mcp --cov-branch` → 
 | U2 | Filter by tag and/or domain without losing matches behind the 200-row scan cap | `search(tags=, domain=)` SQL filters | `test_uc_search_filters_apply_before_the_result_limit`, `test_uc_http_read_routes` |
 | U3 | Exact hit count past the scan cap | count query when `rows >= 200` | `test_uc_search_reports_exact_count_past_the_scan_limit` |
 | U4 | Empty/blank query is a no-op, not an error | `search` early return | `test_uc_search_empty_query_and_zero_limit` |
-| U5 | Read one document in full by frontmatter id, by filename, or by relative path | `KB.show`, `kb_show`, `GET /show`, `kb-mcp show` | `test_uc_show_resolves_frontmatter_id_path_and_stem`, `test_uc_cli_read_commands` |
+| U5 | Read one document in full by frontmatter id, by filename, or by relative path | `KB.show`, `kb_show`, `GET /show`, `kb-scout show` | `test_uc_show_resolves_frontmatter_id_path_and_stem`, `test_uc_cli_read_commands` |
 | U6 | Bound a huge document for an LLM context window | `kb_show {max_chars}`, `GET /show` | `test_uc_tools_cover_every_tool` |
 | U7 | Browse inventory by tag/domain/limit | `KB.list`, `kb_list`, `GET /list` | `test_uc_list_filters_by_tag_and_domain`, `test_uc_http_read_routes` |
 | U8 | Diacritics-insensitive search (`remove_diacritics 2`) | FTS5 tokenizer | `test_uc_search_reports_exact_count_past_the_scan_limit` (tokenizer path), `test_regressions.py` |
@@ -37,10 +37,10 @@ Verification for the whole table: `uv run pytest --cov=kb_mcp --cov-branch` → 
 
 | # | Use case | Served by | Covered by |
 |---|---|---|---|
-| U11 | Install or update a document from markdown with frontmatter | `KB.put`, `kb_put`, `POST /put`, `kb-mcp put` | `test_uc_put_validates_id_authority_and_paths`, `test_uc_cli_write_commands_and_audit`, `test_uc_http_write_endpoints_are_token_gated` |
+| U11 | Install or update a document from markdown with frontmatter | `KB.put`, `kb_put`, `POST /put`, `kb-scout put` | `test_uc_put_validates_id_authority_and_paths`, `test_uc_cli_write_commands_and_audit`, `test_uc_http_write_endpoints_are_token_gated` |
 | U12 | Writes are impossible unless a token file exists (read-only by default) | `_authorised` | `test_uc_put_validates_id_authority_and_paths`, `test_uc_http_write_endpoints_are_token_gated` |
 | U13 | Reject ids that are unsafe or would escape the root | `_ID_OK`, `_inside`, symlink resolve | `test_uc_put_validates_id_authority_and_paths`, `test_uc_put_refuses_symlink_that_escapes_root` |
-| U14 | Delete a document (operator action), 403/404/500 semantics | `KB.delete`, `POST /delete`, `kb-mcp delete` | `test_uc_delete_audits_and_surfaces_errors`, `test_uc_cli_write_commands_and_audit` |
+| U14 | Delete a document (operator action), 403/404/500 semantics | `KB.delete`, `POST /delete`, `kb-scout delete` | `test_uc_delete_audits_and_surfaces_errors`, `test_uc_cli_write_commands_and_audit` |
 | U15 | Every deletion is audited with id/path/reason/timestamp | `_audit_delete`, `GET /pruned` | `test_uc_delete_audits_and_surfaces_errors`, `test_uc_pruned_handles_missing_and_corrupt_log` |
 | U16 | Audit failure never corrupts the delete result | `_audit_delete` swallow OSError | `test_uc_audit_failure_does_not_break_delete` |
 | U17 | Never delete through the MCP tool surface (operator only) | tool list has no delete tool | `test_uc_tools_cover_every_tool` (tool inventory), CHANGELOG 0.2.0 |
@@ -56,7 +56,7 @@ Verification for the whole table: `uv run pytest --cov=kb_mcp --cov-branch` → 
 | U22 | Gap report tolerates corrupt/old records and a missing log | `gaps` parsing | `test_uc_gaps_tolerates_corrupt_and_old_records`, `test_uc_pruned_and_gaps_report_unreadable_logs` |
 | U23 | Query log cannot grow forever | `_rotate` at 5 MB | `test_uc_query_log_rotates_and_survives_io_errors` |
 | U24 | KB health for dashboards/CI | `KB.stats`, `kb_stats`, `GET /stats`, `GET /health` | `test_uc_stats_reads_build_time_from_index`, `test_uc_http_read_routes` |
-| U25 | Lint the corpus: duplicate ids, unsafe ids, secret-looking lines | `KB.doctor`, `GET /doctor`, `kb-mcp doctor` | `test_uc_doctor_reports_unsafe_ids_duplicates_and_secrets`, `test_uc_doctor_clean_vault_is_silent` |
+| U25 | Lint the corpus: duplicate ids, unsafe ids, secret-looking lines | `KB.doctor`, `GET /doctor`, `kb-scout doctor` | `test_uc_doctor_reports_unsafe_ids_duplicates_and_secrets`, `test_uc_doctor_clean_vault_is_silent` |
 | U26 | Doctor exit code usable in CI | CLI returns 1 on problems | `test_uc_cli_doctor_problems_exit_one` |
 
 ## 4. Index behaviour
@@ -65,7 +65,7 @@ Verification for the whole table: `uv run pytest --cov=kb_mcp --cov-branch` → 
 |---|---|---|---|
 | U27 | Markdown is the source of truth; the SQLite index is disposable | `reindex` rebuild from files | `test_uc_corrupt_index_is_rebuilt_not_fatal` |
 | U28 | Lazy rebuild when files changed (mtime+size signature, 30 s check) | `_maybe_reindex` | `test_regressions.py::test_index_rebuilds_when_files_change` |
-| U29 | Explicit rebuild, incremental or forced | `reindex(force=)`, `kb-mcp reindex [--force]` | `test_uc_cli_write_commands_and_audit`, `test_uc_cli_reindex_failure_exit_one` |
+| U29 | Explicit rebuild, incremental or forced | `reindex(force=)`, `kb-scout reindex [--force]` | `test_uc_cli_write_commands_and_audit`, `test_uc_cli_reindex_failure_exit_one` |
 | U30 | Corrupt/unreadable index degrades to empty results, never a crash | error suppression in `search`/`stats` | `test_uc_corrupt_index_is_rebuilt_not_fatal`, `test_uc_search_degrades_on_corrupt_index`, `test_uc_stats_tolerates_corrupt_index` |
 | U31 | One unreadable document is skipped, the rest still serve | `load` OSError guard | `test_uc_unreadable_document_is_skipped`, `test_uc_show_scans_past_unreadable_files` |
 | U32 | Generated files never become documents (`INDEX.md`, `_meta/`, `_sources/`, `.git/`) | `_iter_paths` skip list | `test_uc_index_ignores_meta_index_and_hidden_sources` |
@@ -89,10 +89,10 @@ Verification for the whole table: `uv run pytest --cov=kb_mcp --cov-branch` → 
 
 | # | Use case | Served by | Covered by |
 |---|---|---|---|
-| U43 | One-command install (uv → pipx → pip --user) and optional systemd unit | `install.sh`, `deploy/kb-mcp.service` | shell checked in CI via `bash -n`; manual verification in the 0.2.1 release notes |
+| U43 | One-command install (uv → pipx → pip --user) and optional systemd unit | `install.sh`, `deploy/kb-scout.service` | shell checked in CI via `bash -n`; manual verification in the 0.2.1 release notes |
 | U44 | Run as a service, restart on failure | `deploy/` unit | — (deployment artifact) |
 | U45 | CLI usable in scripts: `--json`, exit codes (1 on not-found/doctor/write failure, 2 on bad args) | `cli.py` | `test_uc_cli_read_commands`, `test_uc_cli_write_commands_and_audit`, `test_uc_cli_doctor_problems_exit_one` |
-| U46 | Library embedding (`KB` in-process) | `kb_mcp.KB` | `test_uc_*` (every core test uses the class directly) |
+| U46 | Library embedding (`KB` in-process) | `kb_scout.KB` | `test_uc_*` (every core test uses the class directly) |
 | U47 | Read-side symlinks cannot expose Markdown outside the root | `_iter_paths`/`_find` resolved-path guard | `test_symlink_reads_stay_inside_root` |
 | U48 | Malformed JSON-RPC/REST bodies return structured errors and do not kill handlers; strict HTTP framing | request validation in `http.py`/`stdio.py` | `test_http_malformed_rpc_and_chunk_framing`, `test_http_negative_content_length_and_chunk_errors`, `test_stdio_bad_params_keeps_the_session_alive` |
 | U49 | Conditional writes with SHA-256 ETags reject stale updates with 409; writes are atomic UTF-8 | `KB.put`/`show`, `POST /put`, MCP `kb_put` | `test_put_etag_conflict_and_utf8`, `test_http_put_etag_and_invalid_fields` |
@@ -109,7 +109,7 @@ Verification for the whole table: `uv run pytest --cov=kb_mcp --cov-branch` → 
 | Editing documents through the MCP tool surface | agents may *propose* content via `kb_put` when given a token; delete stays operator-only |
 | Live filesystem watching | 30 s staleness check + explicit `reindex` is cheap and predictable |
 | Storing binaries/attachments in the KB | markdown only; link to files elsewhere |
-| Built-in git sync/remote | point `KB_ROOT` at a git checkout; sync outside kb-mcp |
+| Built-in git sync/remote | point `KB_ROOT` at a git checkout; sync outside kb-scout |
 
 ## Adding a use case
 

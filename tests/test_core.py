@@ -1,6 +1,6 @@
 import json
 
-from kb_mcp import KB
+from kb_scout import KB
 
 
 def test_search_ranks_title_above_body(vault):

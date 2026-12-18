@@ -1,4 +1,4 @@
-"""Command line: kb-mcp search|show|list|put|delete|gaps|stats|doctor|reindex|serve|mcp."""
+"""Command line: kb-scout search|show|list|put|delete|gaps|stats|doctor|reindex|serve|mcp."""
 from __future__ import annotations
 
 import argparse
@@ -17,8 +17,8 @@ def build_kb(args) -> KB:
 
 
 def main(argv: list[str] | None = None) -> int:
-    p = argparse.ArgumentParser(prog="kb-mcp", description="markdown KB with FTS5 search + MCP")
-    p.add_argument("--version", action="version", version=f"kb-mcp {__version__}")
+    p = argparse.ArgumentParser(prog="kb-scout", description="markdown KB with FTS5 search + MCP")
+    p.add_argument("--version", action="version", version=f"kb-scout {__version__}")
     p.add_argument("--root", help="documents directory (env KB_ROOT, default ~/.kb)")
     p.add_argument("--index", help="SQLite index path (default <root>/_meta/index.db)")
     p.add_argument("--token-file", help="write token file (writes disabled without one)")
@@ -74,7 +74,7 @@ def main(argv: list[str] | None = None) -> int:
     except KeyboardInterrupt:
         return 130
     except OSError as exc:
-        print(f"kb-mcp: {exc}", file=sys.stderr)
+        print(f"kb-scout: {exc}", file=sys.stderr)
         return 1
 
 
@@ -133,7 +133,7 @@ def _run(kb: KB, args) -> int:
         try:
             rebuilt = kb.reindex(force=bool(getattr(args, "force", False)))
         except OSError as exc:
-            print(f"kb-mcp: cannot write the index: {exc}", file=sys.stderr)
+            print(f"kb-scout: cannot write the index: {exc}", file=sys.stderr)
             return 1
         print("rebuilt" if rebuilt else "up to date")
         return 0

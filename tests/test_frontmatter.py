@@ -1,4 +1,4 @@
-from kb_mcp.frontmatter import as_list, parse
+from kb_scout.frontmatter import as_list, parse
 
 
 def test_scalars_and_inline_lists():

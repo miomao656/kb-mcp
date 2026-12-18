@@ -2,7 +2,7 @@ import pathlib
 
 import pytest
 
-from kb_mcp import KB
+from kb_scout import KB
 
 
 @pytest.fixture

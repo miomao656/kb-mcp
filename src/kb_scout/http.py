@@ -30,7 +30,7 @@ def make_handler(kb: KB, token: str | None = None):
     default_token = token
 
     class Handler(BaseHTTPRequestHandler):
-        server_version = f"kb-mcp/{__version__}"
+        server_version = f"kb-scout/{__version__}"
 
         def log_message(self, *args):  # quiet by default
             pass
@@ -232,7 +232,7 @@ def serve(kb: KB, bind: str = "127.0.0.1", port: int = 8117, token: str | None =
           quiet: bool = False) -> None:
     httpd = ThreadingHTTPServer((bind, port), make_handler(kb, token))
     if not quiet:
-        print(f"kb-mcp listening on http://{bind}:{port}  (root: {kb.root})", flush=True)
+        print(f"kb-scout listening on http://{bind}:{port}  (root: {kb.root})", flush=True)
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:

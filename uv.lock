@@ -33,7 +33,7 @@ wheels = [
 ]
 
 [[package]]
-name = "kb-mcp"
+name = "kb-scout"
 version = "0.2.0"
 source = { editable = "." }
 

@@ -17,7 +17,7 @@ from .protocol import (
 )
 from .tools import TOOLS, dispatch
 
-SERVER = {"name": "kb-mcp", "version": __version__}
+SERVER = {"name": "kb-scout", "version": __version__}
 
 
 class Writer:

@@ -15,22 +15,22 @@ service alive after logout.
 ## systemd (manual)
 
 ```ini
-# ~/.config/systemd/user/kb-mcp.service
+# ~/.config/systemd/user/kb-scout.service
 [Unit]
-Description=kb-mcp
+Description=kb-scout
 After=network-online.target
 
 [Service]
 Type=simple
 Environment=KB_ROOT=%h/.kb
-ExecStart=%h/.local/bin/kb-mcp --root %h/.kb serve --bind 127.0.0.1 --port 8117 --quiet
+ExecStart=%h/.local/bin/kb-scout --root %h/.kb serve --bind 127.0.0.1 --port 8117 --quiet
 Restart=on-failure
 
 [Install]
 WantedBy=default.target
 ```
 
-`systemctl --user daemon-reload && systemctl --user enable --now kb-mcp`, then
+`systemctl --user daemon-reload && systemctl --user enable --now kb-scout`, then
 `curl -s localhost:8117/health`.
 
 ## Where to run it
@@ -38,13 +38,13 @@ WantedBy=default.target
 - **On the machine that owns the documents** (simplest): stdio MCP for local harnesses, HTTP on localhost.
 - **On an always-on box** (NAS/hub): point `KB_ROOT` at the mounted/git-synced docs directory and let all harnesses
   use `http://that-host:8117/mcp` or a local stdio spawn.
-- **One writer per tree.** kb-mcp does not coordinate concurrent writers on a shared filesystem; if two hosts mount
+- **One writer per tree.** kb-scout does not coordinate concurrent writers on a shared filesystem; if two hosts mount
   the same directory, writes can race. Prefer one owner host and read-only replicas.
 
 ## Exposure and auth
 
 - Default bind is `127.0.0.1`. For LAN use, bind a private interface or put nginx/tailscale-serve in front and add
-  auth there — kb-mcp itself has no user accounts.
+  auth there — kb-scout itself has no user accounts.
 - To enable writes, create the token (`install -m600 /dev/null <root>/_meta/token`, then write the secret into it) or
   pass `--token`/`KB_TOKEN` (MCP fallback only).
 - Read endpoints (`/search`, `/show`, `/list`, `/gaps`, `/stats`, …, dashboard) are unauthenticated by design; do not
@@ -59,8 +59,8 @@ operational telemetry).
 ## Upgrades
 
 ```sh
-git -C ~/projects/kb-mcp pull && ./install.sh && systemctl --user restart kb-mcp
-kb-mcp --version      # installed version
+git -C ~/projects/kb-scout pull && ./install.sh && systemctl --user restart kb-scout
+kb-scout --version      # installed version
 ```
 
 Configuration is filesystem-based, so an upgrade never migrates state: restart the service and the index rebuilds if
@@ -72,9 +72,9 @@ A single-file Python service with no dependencies also fits into a tiny image:
 
 ```dockerfile
 FROM python:3.14-slim
-RUN pip install --no-cache-dir git+https://github.com/miomao656/kb-mcp
+RUN pip install --no-cache-dir git+https://github.com/miomao656/kb-scout
 EXPOSE 8117
-ENTRYPOINT ["kb-mcp", "--root", "/kb", "serve", "--bind", "0.0.0.0", "--port", "8117", "--quiet"]
+ENTRYPOINT ["kb-scout", "--root", "/kb", "serve", "--bind", "0.0.0.0", "--port", "8117", "--quiet"]
 ```
 
 Mount the docs at `/kb`. The token file lives at `/kb/_meta/token` inside the mount.

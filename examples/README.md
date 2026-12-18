@@ -9,19 +9,19 @@
         serverName: kb
         transport: stdio
         command: uvx
-        args: ["--from", "git+https://github.com/miomao656/kb-mcp", "kb-mcp", "--root", "/home/me/kb", "mcp"]
+        args: ["--from", "git+https://github.com/miomao656/kb-scout", "kb-scout", "--root", "/home/me/kb", "mcp"]
 ```
 
 ## opencode (`opencode.json`)
 
 ```json
-{ "mcp": { "servers": { "kb": { "type": "local", "command": ["uvx", "--from", "git+https://github.com/miomao656/kb-mcp", "kb-mcp", "--root", "/home/me/kb", "mcp"], "enabled": true } } } }
+{ "mcp": { "servers": { "kb": { "type": "local", "command": ["uvx", "--from", "git+https://github.com/miomao656/kb-scout", "kb-scout", "--root", "/home/me/kb", "mcp"], "enabled": true } } } }
 ```
 
 ## pi (`mcp-adapter.json`)
 
 ```json
-{ "mcpServers": { "kb": { "command": "uvx", "args": ["--from", "git+https://github.com/miomao656/kb-mcp", "kb-mcp", "--root", "/home/me/kb", "mcp"] } } }
+{ "mcpServers": { "kb": { "command": "uvx", "args": ["--from", "git+https://github.com/miomao656/kb-scout", "kb-scout", "--root", "/home/me/kb", "mcp"] } } }
 ```
 
 ## Open WebUI (streamable HTTP)

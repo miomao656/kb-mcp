@@ -6,11 +6,11 @@ import urllib.error
 import urllib.request
 from http.server import ThreadingHTTPServer
 
-from kb_mcp import KB
-from kb_mcp.frontmatter import parse
-from kb_mcp.http import make_handler
-from kb_mcp.stdio import serve
-from kb_mcp.tools import LIST_CAP, dispatch
+from kb_scout import KB
+from kb_scout.frontmatter import parse
+from kb_scout.http import make_handler
+from kb_scout.stdio import serve
+from kb_scout.tools import LIST_CAP, dispatch
 
 GOOD = "---\nid: ok\ntitle: Ok\ntags: [a]\n---\n\nbody"
 
@@ -217,7 +217,7 @@ def test_http_search_tags_csv(tmp_path):
 
 # ---------------------------------------------------------------- cli
 def test_cli_put_exit_codes(tmp_path, monkeypatch):
-    from kb_mcp import cli
+    from kb_scout import cli
 
     kb = _vault(tmp_path)
     kb.meta.mkdir(exist_ok=True)
