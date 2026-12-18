@@ -8,6 +8,7 @@ from urllib.parse import quote, unquote
 from . import __version__
 from .core import KB
 from .protocol import (
+    cacheable,
     complete,
     discover_result,
     empty_listing,
@@ -56,25 +57,28 @@ def handle(kb: KB, msg: dict, token: str | None) -> dict | None:
         if method in ("initialize", "ping"):
             return rpc_error(mid, -32601, f"method not found: {method}")
         if method == "tools/list":
-            result = {"tools": TOOLS}
+            result = cacheable({"tools": TOOLS})
         elif method == "resources/list":
-            result = _resource_listing(kb)
+            result = cacheable(_resource_listing(kb))
         elif method == "resources/templates/list":
-            result = _resource_templates()
+            result = cacheable(_resource_templates())
         elif method == "resources/read":
             content = _resource_read(kb, params)
             if content is None:
                 return rpc_error(mid, -32602, "resource not found")
-            return {"jsonrpc": "2.0", "id": mid, "result": complete(content, SERVER)}
+            return {"jsonrpc": "2.0", "id": mid,
+                    "result": complete(cacheable(content), SERVER)}
         elif method == "prompts/list":
-            result = empty_listing(method)
+            result = cacheable(empty_listing(method))
         elif method == "tools/call":
             result = _tool_result(kb, params, token)
         else:
             if mid is None:
                 return None
             return rpc_error(mid, -32601, f"method not found: {method}")
-        return {"jsonrpc": "2.0", "id": mid, "result": complete(result, SERVER)}
+        if method == "tools/call":
+            return {"jsonrpc": "2.0", "id": mid, "result": complete(result, SERVER)}
+        return {"jsonrpc": "2.0", "id": mid, "result": complete(cacheable(result), SERVER)}
 
     if method == "initialize":
         return {"jsonrpc": "2.0", "id": mid, "result": {

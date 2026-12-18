@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.1.2 — 2026-12-18
+
+### Fixed
+
+- Modern `2026-07-28` `tools/list`, `resources/list`, `resources/templates/list`,
+  `resources/read` and `prompts/list` results now include the required `ttlMs` (0 = no cache)
+  and `cacheScope: "private"` fields. DSH's MCP client rejected the previous results with
+  `Invalid result for tools/list: ttlMs ... cacheScope ...`, leaving kb-scout tools unavailable
+  despite a healthy HTTP endpoint. `tools/call` remains non-cacheable.
+- Added a regression test (`test_modern_cacheable_results_include_ttl_and_scope`).
+
 ## 1.1.1 — 2026-12-18
 
 ### Quality

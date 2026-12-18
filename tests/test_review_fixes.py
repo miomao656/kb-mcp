@@ -300,6 +300,26 @@ def test_modern_protocol_discovery_and_stateless_tools(tmp_path):
                                 "params": {"_meta": MODERN_META}}, None) is None
 
 
+def test_modern_cacheable_results_include_ttl_and_scope(tmp_path):
+    kb = _kb(tmp_path)
+    for method, key in (("tools/list", "tools"), ("resources/list", "resources"),
+                        ("resources/templates/list", "resourceTemplates"),
+                        ("prompts/list", "prompts")):
+        result = stdio_mod.handle(kb, {"id": 1, "method": method,
+                                       "params": {"_meta": MODERN_META}}, None)["result"]
+        assert result[key] is not None
+        assert result["ttlMs"] == 0 and result["cacheScope"] == "private"
+    read = stdio_mod.handle(kb, {
+        "id": 2, "method": "resources/read",
+        "params": {"uri": "kb://doc/gateway", "_meta": MODERN_META}}, None)["result"]
+    assert read["contents"] and read["ttlMs"] == 0 and read["cacheScope"] == "private"
+    call = stdio_mod.handle(kb, {
+        "id": 3, "method": "tools/call",
+        "params": {"name": "kb_stats", "arguments": {}, "_meta": MODERN_META}},
+        None)["result"]
+    assert "ttlMs" not in call and "cacheScope" not in call
+
+
 def test_protocol_validation_branches_and_stdio_exception(tmp_path, monkeypatch):
     kb = _kb(tmp_path)
     from kb_scout.protocol import modern_version, validate_modern

@@ -68,6 +68,14 @@ def complete(result: dict, server_info: dict) -> dict:
     return out
 
 
+def cacheable(result: dict) -> dict:
+    """Mark a 2026-07-28 list/read result as uncached (required by modern clients)."""
+    out = dict(result)
+    out.setdefault("ttlMs", 0)
+    out.setdefault("cacheScope", "private")
+    return out
+
+
 def discover_result(server_info: dict, instructions: str | None = None) -> dict:
     payload = {"supportedVersions": list(SUPPORTED),
                "capabilities": {"tools": {}, "resources": {}},

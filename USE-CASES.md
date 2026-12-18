@@ -3,7 +3,7 @@
 Scope: `kb-scout` is a **library** (`kb_scout.KB`), a **CLI** (`kb-scout …`), and a **server** (MCP over stdio and HTTP,
 plus a read-only dashboard). Every row below is either covered by a named test or explicitly out of scope.
 
-Verification for the whole table: `uv run pytest --cov=kb_scout --cov-branch` → **173 tests, 100 % statement / 100 % branch coverage**
+Verification for the whole table: `uv run pytest --cov=kb_scout --cov-branch` → **174 tests, 100 % statement / 100 % branch coverage**
 (`--cov-fail-under=100` in CI). Test names live in `tests/test_usecases.py`,
 `tests/test_usecases_transports.py`, `tests/test_usecases_edges.py` and the older focused modules.
 
@@ -123,6 +123,7 @@ Verification for the whole table: `uv run pytest --cov=kb_scout --cov-branch` �
 | U74 | Search computes FTS snippets only for the returned window | `search`, `_snippets` | `test_search_computes_snippets_only_for_returned_window` |
 | U75 | Buffered query logging flushes a batch on timer or explicit flush | `KB._log_query`, `flush_queries` | `test_buffered_query_log_flushes_batch_and_timer` |
 | U76 | Buffered query logging auto-flushes at the batch limit | `KB._log_query` | `test_buffered_query_log_auto_flush_at_batch_limit` |
+| U77 | Modern `2026-07-28` list/read results include required `ttlMs` and `cacheScope` fields | `protocol.cacheable`, `stdio` modern path | `test_modern_cacheable_results_include_ttl_and_scope` |
 
 ## 7. Explicitly out of scope (v0.2.x)
 
