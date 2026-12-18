@@ -3,7 +3,7 @@
 Scope: `kb-scout` is a **library** (`kb_scout.KB`), a **CLI** (`kb-scout …`), and a **server** (MCP over stdio and HTTP,
 plus a read-only dashboard). Every row below is either covered by a named test or explicitly out of scope.
 
-Verification for the whole table: `uv run pytest --cov=kb_scout --cov-branch` → **142 tests, 100 % statement / 99 % branch coverage**
+Verification for the whole table: `uv run pytest --cov=kb_scout --cov-branch` → **149 tests, 100 % statement / 99 % branch coverage**
 (`--cov-fail-under=95` in CI). Test names live in `tests/test_usecases.py`,
 `tests/test_usecases_transports.py`, `tests/test_usecases_edges.py` and the older focused modules.
 
@@ -110,6 +110,13 @@ Verification for the whole table: `uv run pytest --cov=kb_scout --cov-branch` �
 | U61 | Documents are exposed as `kb://doc/{id}` resources with list, template and read, including modern/legacy transports | `stdio` resource handlers | `test_resources_list_template_read_and_errors`, `test_uc_stdio_initialize_tools_and_negotiation` |
 | U62 | Harness setup helper prints correct DSH/pi/opencode/generic configuration | `harness.render`, CLI `harness` | `test_harness_helper_renders_configs`, `test_cli_harness_command` |
 | U63 | Instructions, SKILL and tool guidance stay consistent on search, continuation, gaps and writes | `INSTRUCTIONS`, `SKILL.md` | `test_guidance_is_consistent_across_instructions_and_skill` |
+| U64 | `list`/count/stats/frontmatter-id `show` are served from the index after reindex, without reading all docs | `KB.list`, `count`, `stats`, `_indexed_path` | `test_index_serves_list_stats_count_and_show_without_loading` |
+| U65 | Doctor is cached by source signature and invalidates after a document edit | `KB.doctor` | `test_doctor_cache_invalidates_on_document_change` |
+| U66 | Gaps/pruned caches refresh when their logs change | `KB.gaps`, `KB.pruned` | `test_gaps_and_pruned_caches_refresh_when_logs_change` |
+| U67 | Dashboard `/overview` returns one snapshot; HTTP supports gzip and static ETag/304 | `http.Handler` | `test_overview_endpoint_gzip_and_static_etag` |
+| U68 | `/health` uses index count rather than listing documents | `KB.count`, `/health` | `test_health_uses_count` |
+| U69 | Corrupt/old index metadata recovery, invalid metadata and vanished indexed files fall back safely | fallback paths in `core.py` | `test_index_recovery_branches_and_bad_metadata`, `test_indexed_path_missing_file_falls_back` |
+| U70 | Index schema v2 rebuilds older indexes and preserves list/stats metadata | `INDEX_VERSION`, `docmeta` | `test_index_serves_list_stats_count_and_show_without_loading`, `test_stats_built_after_reindex` |
 
 ## 7. Explicitly out of scope (v0.2.x)
 

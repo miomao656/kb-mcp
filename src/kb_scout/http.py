@@ -1,6 +1,8 @@
 """HTTP transport: REST endpoints for humans/scripts + streamable MCP at POST /mcp."""
 from __future__ import annotations
 
+import gzip
+import hashlib
 import json
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
@@ -30,16 +32,35 @@ def make_handler(kb: KB, token: str | None = None):
     default_token = token
 
     class Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
         server_version = f"kb-scout/{__version__}"
 
         def log_message(self, *args):  # quiet by default
             pass
 
         # -- plumbing -------------------------------------------------------
-        def _send(self, code: int, body: bytes, ctype: str = "application/json") -> None:
+        def _send(self, code: int, body: bytes, ctype: str = "application/json",
+                  cache_control: str | None = None) -> None:
+            extra = []
+            if cache_control and code == 200:
+                etag = '"' + hashlib.sha256(body).hexdigest()[:16] + '"'
+                if self.headers.get("If-None-Match") == etag:
+                    self.send_response(304)
+                    self.send_header("ETag", etag)
+                    self.send_header("Cache-Control", cache_control)
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+                    return
+                extra += [("ETag", etag), ("Cache-Control", cache_control)]
+            accept = (self.headers.get("Accept-Encoding") or "").lower()
+            if len(body) > 1024 and "gzip" in accept and code not in (204, 304):
+                body = gzip.compress(body)
+                extra += [("Content-Encoding", "gzip"), ("Vary", "Accept-Encoding")]
             self.send_response(code)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(body)))
+            for key, value in extra:
+                self.send_header(key, value)
             self.end_headers()
             self.wfile.write(body)
 
@@ -104,9 +125,19 @@ def make_handler(kb: KB, token: str | None = None):
             q = parse_qs(u.query)
             one = lambda k, d=None: (q.get(k) or [d])[0]  # noqa: E731
             if u.path in ("/", "/ui"):
-                return self._send(200, DASHBOARD_HTML.encode(), "text/html; charset=utf-8")
+                return self._send(200, DASHBOARD_HTML.encode(), "text/html; charset=utf-8",
+                                  cache_control="no-cache")
+            if u.path == "/overview":
+                stats = kb.stats()
+                return self._json(200, {
+                    "stats": stats,
+                    "health": {"ok": True, "docs": stats["docs"], "tools": len(TOOLS),
+                               "version": __version__},
+                    "docs": kb.list(), "gaps": kb.gaps(), "doctor": {"problems": kb.doctor()},
+                    "pruned": kb.pruned(limit=50),
+                })
             if u.path == "/health":
-                return self._json(200, {"ok": True, "docs": len(kb.list()),
+                return self._json(200, {"ok": True, "docs": kb.count(),
                                         "tools": len(TOOLS), "version": __version__})
             if u.path == "/search":
                 tags = [t for v in q.get("tags", []) for t in v.split(",") if t]
@@ -134,7 +165,8 @@ def make_handler(kb: KB, token: str | None = None):
             if u.path == "/doctor":
                 return self._json(200, {"problems": kb.doctor()})
             if u.path == "/tools":
-                return self._json(200, TOOLS)
+                return self._send(200, json.dumps(TOOLS, ensure_ascii=False).encode(),
+                                  cache_control="max-age=60")
             if u.path == "/mcp":
                 return self._send(405, b"use POST /mcp", "text/plain")
             return self._json(404, {"error": "not found"})

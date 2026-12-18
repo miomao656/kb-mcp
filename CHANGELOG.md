@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.7.0 — 2026-12-18
+
+### Performance
+
+- Index-backed read APIs: `list`, `count`, `stats` and frontmatter-id `show` use SQLite `docmeta`
+  after a reindex instead of reading every document. The index schema now stores tags/hosts JSON and
+  per-file sizes and is versioned (`INDEX_VERSION`) so older indexes rebuild safely.
+- `doctor`, `gaps` and `pruned` results are cached and invalidate on source/log state changes.
+- HTTP/1.1 keep-alive, gzip for large responses and static ETag/304/Cache-Control on the dashboard
+  and `/tools`; new `GET /overview` returns the dashboard snapshot in one request.
+- Rebuild temp database uses `journal_mode=OFF`/`synchronous=OFF`/`temp_store=MEMORY` (disposable
+  temp index replaced atomically).
+
+### Documentation
+
+- README, architecture/use-case docs and the API performance research note updated with measured
+  before/after results. Incremental reindex, search top-k tuning and connection pooling remain future work.
+
 ## 0.6.0 — 2026-12-18
 
 ### Added

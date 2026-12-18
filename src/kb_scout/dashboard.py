@@ -306,7 +306,11 @@ async function doSearch() {
 async function loadGaps() {
   const days = $("gaps-days").value;
   const { body } = await api(`/gaps?days=${days}`);
+  renderGaps(body);
   $("gaps-sub").textContent = `last ${days} days`;
+}
+
+function renderGaps(body) {
   const list = (items, empty) => items && items.length
     ? "<ul class='plain'>" + items.map(([c, q]) =>
         `<li><span class="c">${c}</span><span class="q">${esc(q)}</span></li>`).join("") + "</ul>"
@@ -318,7 +322,10 @@ async function loadGaps() {
 
 async function loadDoctor() {
   const { body } = await api("/doctor");
-  const p = body.problems || [];
+  renderDoctor(body.problems || []);
+}
+
+function renderDoctor(p) {
   $("doctor-body").innerHTML = p.length
     ? "<ul class='plain'>" + p.map(x => `<li><span class="q err">${esc(x)}</span></li>`).join("") + "</ul>"
     : "<div class='ok-line'>ok — no problems found</div>";
@@ -326,8 +333,12 @@ async function loadDoctor() {
 
 async function loadPruned() {
   const { body } = await api("/pruned?limit=15");
-  $("pruned-body").innerHTML = (body || []).length
-    ? "<ul class='plain'>" + body.map(r =>
+  renderPruned(body || []);
+}
+
+function renderPruned(rows) {
+  $("pruned-body").innerHTML = (rows || []).length
+    ? "<ul class='plain'>" + rows.map(r =>
         `<li><span class="c" title="${esc(r.ts)}">${esc((r.ts || "").slice(5, 10))}</span>` +
         `<span><span class="q">${esc(r.id)}</span><br>` +
         `<span class="tags">${esc(r.reason || "")}</span></span></li>`).join("") + "</ul>"
@@ -348,7 +359,13 @@ async function loadDocs() {
 
 async function loadAll() {
   try {
-    await Promise.all([loadStats(), loadDocs(), loadGaps(), loadDoctor(), loadPruned()]);
+    const { body } = await api("/overview");
+    STATS = { ...(body.stats || {}), version: (body.health || {}).version };
+    DOCS = body.docs || [];
+    renderCards(); fillFilters(); renderDocs(); renderDomains();
+    renderGaps(body.gaps || {});
+    renderDoctor((body.doctor || {}).problems || []);
+    renderPruned(body.pruned || []);
   } catch (e) { console.error(e); }
 }
 

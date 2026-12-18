@@ -29,6 +29,7 @@ from .frontmatter import as_list, parse
 
 SKIP_DIRS = {"_meta", "_sources", ".git", "_raw", "__pycache__"}
 MAX_LOGGED_QUERY = 2000
+INDEX_VERSION = "2"
 _ID_OK = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 _SECRETISH = re.compile(
     r"(?i)\b(password|passwd|secret|token|api[_-]?key|client[_-]?secret|private[_-]?key)\b"
@@ -68,6 +69,9 @@ class KB:
         self._lock = threading.Lock()
         self._check_at = 0.0
         self._built = ""
+        self._doctor_cache: tuple[str, list[str]] | None = None
+        self._gaps_cache: tuple[tuple, dict] | None = None
+        self._pruned_cache: tuple[tuple, list[dict]] | None = None
 
     # ---------------------------------------------------------------- documents
     def _iter_paths(self):
@@ -98,6 +102,7 @@ class KB:
             "hosts": [h.lower() for h in as_list(fm.get("hosts"))],
             "domain": rel.parts[0] if len(rel.parts) > 1 else "",
             "path": str(rel),
+            "size": p.stat().st_size,
             "body": body,
         }
 
@@ -112,6 +117,25 @@ class KB:
             docs.append(self._doc(p, raw, self.root))
         return docs
 
+    def _indexed_path(self, doc_id: str) -> pathlib.Path | None:
+        """Resolve a frontmatter id from the SQLite docmeta map when an index exists."""
+        if not self.index_path.exists():
+            return None
+        try:
+            db = self._connect(self.index_path)
+            try:
+                row = db.execute("SELECT path FROM docmeta WHERE id=? LIMIT 1", (doc_id,)).fetchone()
+            finally:
+                db.close()
+        except sqlite3.Error:
+            return None
+        if not row or not isinstance(row[0], str):
+            return None
+        p = (self.root / row[0]).resolve()
+        if p.is_file() and p.suffix == ".md" and self._inside(p):
+            return p
+        return None
+
     def _find(self, doc_id: str) -> pathlib.Path | None:
         """Resolve a document id (frontmatter `id:` or relative path) to a file inside the root."""
         if not doc_id:
@@ -119,6 +143,9 @@ class KB:
         candidate = (self.root / doc_id).resolve()
         if candidate.is_file() and candidate.suffix == ".md" and self._inside(candidate):
             return candidate
+        indexed = self._indexed_path(doc_id)
+        if indexed is not None:
+            return indexed
         for p in self._iter_paths():
             if p.stem == doc_id or p.name == f"{doc_id}.md":
                 return p
@@ -255,14 +282,23 @@ class KB:
     def pruned(self, limit: int = 50) -> list[dict]:
         """Recent deletions from the audit log, newest first."""
         path = self.meta / "pruned.jsonl"
-        if not path.exists():
+        limit = max(1, int(limit))
+        try:
+            st = path.stat()
+            state = (st.st_mtime_ns, st.st_size)
+        except OSError:
+            state = None
+        key = (state, limit)
+        if self._pruned_cache is not None and self._pruned_cache[0] == key:
+            return list(self._pruned_cache[1])
+        if state is None:
             return []
         try:
             lines = path.read_text(errors="replace").splitlines()
         except OSError:
             return []
         out = []
-        for line in lines[-max(1, int(limit)):]:
+        for line in lines[-limit:]:
             try:
                 rec = json.loads(line)
             except ValueError:
@@ -271,6 +307,7 @@ class KB:
                 continue
             out.append(rec)
         out.reverse()
+        self._pruned_cache = (key, out)
         return out
 
     def _authorised(self, token: str | None) -> bool:
@@ -328,13 +365,17 @@ class KB:
                 try:
                     db = sqlite3.connect(tmp)
                     try:
+                        db.execute("PRAGMA journal_mode=OFF")
+                        db.execute("PRAGMA synchronous=OFF")
+                        db.execute("PRAGMA temp_store=MEMORY")
                         db.execute(
                             "CREATE VIRTUAL TABLE docs USING fts5(id UNINDEXED, title, tags, hosts, body,"
                             " tokenize=\"porter unicode61 remove_diacritics 2\")"
                         )
                         db.execute(
                             "CREATE TABLE docmeta(id TEXT PRIMARY KEY, title TEXT, updated TEXT, domain TEXT,"
-                            " path TEXT, tags TEXT, hosts TEXT)"
+                            " path TEXT, tags TEXT, hosts TEXT, tags_json TEXT, hosts_json TEXT,"
+                            " size_bytes INTEGER)"
                         )
                         db.execute("CREATE TABLE meta(k TEXT PRIMARY KEY, v TEXT)")
                         docs = self.load()
@@ -345,13 +386,16 @@ class KB:
                                  " ".join(d["hosts"]), d["body"]),
                             )
                             db.execute(
-                                "INSERT OR REPLACE INTO docmeta VALUES (?,?,?,?,?,?,?)",
+                                "INSERT OR REPLACE INTO docmeta VALUES (?,?,?,?,?,?,?,?,?,?)",
                                 (d["id"], d["title"], d["updated"], d["domain"], d["path"],
-                                 " ".join(d["tags"]), " ".join(d["hosts"])),
+                                 " ".join(d["tags"]), " ".join(d["hosts"]),
+                                 json.dumps(d["tags"], ensure_ascii=False),
+                                 json.dumps(d["hosts"], ensure_ascii=False), d.get("size", 0)),
                             )
                         built = time.strftime("%Y-%m-%dT%H:%M:%S")
                         db.execute("INSERT INTO meta VALUES('sig',?)", (sig,))
                         db.execute("INSERT INTO meta VALUES('built',?)", (built,))
+                        db.execute("INSERT INTO meta VALUES('schema',?)", (INDEX_VERSION,))
                         db.commit()
                     finally:
                         db.close()
@@ -368,10 +412,24 @@ class KB:
         try:
             db = self._connect(self.index_path)
             try:
-                row = db.execute("SELECT v FROM meta WHERE k='sig'").fetchone()
+                rows = dict(db.execute(
+                    "SELECT k, v FROM meta WHERE k IN ('sig', 'schema')").fetchall())
             finally:
                 db.close()
-            return bool(row and row[0] == sig)
+            return bool(rows.get("sig") == sig and rows.get("schema") == INDEX_VERSION)
+        except sqlite3.Error:
+            return False
+
+    def _index_usable(self) -> bool:
+        if not self.index_path.exists():
+            return False
+        try:
+            db = self._connect(self.index_path)
+            try:
+                row = db.execute("SELECT v FROM meta WHERE k='schema'").fetchone()
+            finally:
+                db.close()
+            return bool(row and row[0] == INDEX_VERSION)
         except sqlite3.Error:
             return False
 
@@ -492,6 +550,32 @@ class KB:
         return out
 
     def list(self, tag: str | None = None, domain: str | None = None) -> list[dict]:
+        if self.index_path.exists():
+            self._maybe_reindex()
+            if self._index_usable():
+                try:
+                    db = self._connect(self.index_path)
+                    try:
+                        rows = db.execute(
+                            "SELECT id, title, updated, domain, path, tags_json"
+                            " FROM docmeta ORDER BY path").fetchall()
+                    finally:
+                        db.close()
+                    docs = []
+                    for ident, title, updated, dom, path, tags_raw in rows:
+                        try:
+                            tags = json.loads(tags_raw or "[]")
+                        except (TypeError, ValueError):
+                            tags = []
+                        docs.append({"id": ident, "title": title, "updated": updated,
+                                     "domain": dom, "path": path, "tags": tags})
+                    if tag:
+                        docs = [d for d in docs if tag.lower() in d["tags"]]
+                    if domain:
+                        docs = [d for d in docs if d["domain"] == domain]
+                    return docs
+                except sqlite3.Error:
+                    pass
         docs = self.load()
         if tag:
             docs = [d for d in docs if tag.lower() in d["tags"]]
@@ -499,6 +583,20 @@ class KB:
             docs = [d for d in docs if d["domain"] == domain]
         return [{"id": d["id"], "title": d["title"], "updated": d["updated"],
                  "domain": d["domain"], "path": d["path"], "tags": d["tags"]} for d in docs]
+
+    def count(self) -> int:
+        if self.index_path.exists():
+            self._maybe_reindex()
+            if self._index_usable():
+                try:
+                    db = self._connect(self.index_path)
+                    try:
+                        return int(db.execute("SELECT count(*) FROM docmeta").fetchone()[0])
+                    finally:
+                        db.close()
+                except sqlite3.Error:
+                    pass
+        return len(self.load())
 
     # ---------------------------------------------------------------- query log
     @staticmethod
@@ -522,10 +620,18 @@ class KB:
     def gaps(self, days: int = 7, limit: int = 30) -> dict:
         """Queries that matched nothing (documentation gaps) and frequent queries."""
         limit = max(0, int(limit))
+        path = self.meta / "queries.jsonl"
+        try:
+            st = path.stat()
+            state = (st.st_mtime_ns, st.st_size)
+        except OSError:
+            state = None
+        key = (state, days, limit)
+        if self._gaps_cache is not None and self._gaps_cache[0] == key:
+            return self._gaps_cache[1]
         cutoff = time.time() - max(0, days) * 86400
         misses: dict[str, int] = {}
         frequent: dict[str, int] = {}
-        path = self.meta / "queries.jsonl"
         if path.exists():
             try:
                 lines = path.read_text(errors="replace").splitlines()
@@ -550,14 +656,50 @@ class KB:
                 frequent[q] = frequent.get(q, 0) + 1
                 if not rec.get("n"):
                     misses[q] = misses.get(q, 0) + 1
-        return {
+        out = {
             "days": days,
             "misses": sorted(((c, q) for q, c in misses.items()), reverse=True)[:limit],
             "frequent": sorted(((c, q) for q, c in frequent.items()), reverse=True)[:limit],
             "limit": limit,
         }
+        self._gaps_cache = (key, out)
+        return out
 
     def stats(self) -> dict:
+        if self.index_path.exists():
+            self._maybe_reindex()
+            if self._index_usable():
+                try:
+                    db = self._connect(self.index_path)
+                    try:
+                        rows = db.execute(
+                            "SELECT domain, tags_json, size_bytes FROM docmeta").fetchall()
+                        meta = dict(db.execute(
+                            "SELECT k, v FROM meta WHERE k IN ('built', 'schema')").fetchall())
+                    finally:
+                        db.close()
+                    docs_count = len(rows)
+                    total_bytes = sum(int(row[2] or 0) for row in rows)
+                    domains = sorted({row[0] for row in rows if row[0]})
+                    tags = set()
+                    for _domain, tags_raw, _size in rows:
+                        try:
+                            tags.update(json.loads(tags_raw or "[]"))
+                        except (TypeError, ValueError):
+                            continue
+                    queries = self._count_lines(self.meta / "queries.jsonl")
+                    pruned = self._count_lines(self.meta / "pruned.jsonl")
+                    return {
+                        "docs": docs_count, "bytes": total_bytes,
+                        "queries": queries, "pruned": pruned,
+                        "root": str(self.root), "index": str(self.index_path),
+                        "index_exists": self.index_path.exists(),
+                        "writes_enabled": self._write_enabled(),
+                        "built": self._built or meta.get("built", ""),
+                        "domains": domains, "tags": sorted(tags),
+                    }
+                except sqlite3.Error:
+                    pass
         docs = self.load()
         built = self._built
         if not built and self.index_path.exists():
@@ -604,6 +746,10 @@ class KB:
 
     def doctor(self) -> list[str]:
         """Problems a human should fix: duplicate ids, unsafe ids, secret-looking lines."""
+        sig = self._signature()
+        with self._lock:
+            if self._doctor_cache is not None and self._doctor_cache[0] == sig:
+                return list(self._doctor_cache[1])
         problems = []
         seen: dict[str, str] = {}
         for d in self.load():
@@ -616,4 +762,6 @@ class KB:
                 if _SECRETISH.search(line):
                     problems.append(f"possible secret in {d['path']}: {line.strip()[:60]}")
                     break
+        with self._lock:
+            self._doctor_cache = (sig, problems)
         return problems

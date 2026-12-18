@@ -21,8 +21,8 @@ markdown tree (your docs, in git if you like)
 - Any `*.md` under `KB_ROOT` is a document, except generated/hidden trees: `INDEX.md`, `_meta/`, `_sources/`,
   `.git/`, `__pycache__/`.
 - Frontmatter is a small YAML subset: `id`, `title`, `updated`, `tags`, `keywords`, `hosts` (scalars or inline/block
-  lists). `id` is what agents cite; it may differ from the filename and is resolved in three passes: relative path,
-  filename/stem, then a frontmatter scan.
+  lists). `id` is what agents cite; it may differ from the filename and is resolved by relative path, filename/stem,
+  an index `id → path` lookup, then a frontmatter scan.
 - The body is stored verbatim and indexed column-wise: `title ×10`, `tags ×5`, `hosts ×3`, `body ×1` (frontmatter
   `keywords` are indexed with tags). The tokenizer is `porter unicode61 remove_diacritics 2`, so
   `unslop`/`ümłaut` behave like their plain forms.
@@ -33,7 +33,11 @@ markdown tree (your docs, in git if you like)
 2. If the signature differs from `meta.sig` (and the check interval, 30 s, has elapsed), a **new index is built in a
    temp file and atomically `os.replace`d** over the old one, so readers never see a half-built index.
 3. With `force=False` (the default for `kb-scout reindex`) an unchanged tree is a no-op; `--force` always rebuilds.
-4. A corrupt index is treated as stale: it is rebuilt on the next search rather than raising.
+4. A corrupt index is treated as stale: it is rebuilt on the next search rather than raising. The disposable
+   index is versioned (`INDEX_VERSION`) so older layouts are rebuilt safely.
+5. After an index exists, `list`, `count`, `stats` and frontmatter-id `show` read SQLite `docmeta` (which stores
+   tags/hosts JSON and per-file size) instead of reading every document; `/health` uses the index count. Fallback to
+   `load()` covers a missing/corrupt/old index. `doctor`, `gaps` and `pruned` cache by source/log state.
 
 There is no daemon and no filesystem watcher. Worst case a freshly written document appears in search after 30 s, or
 immediately after an explicit `kb-scout reindex`.
@@ -46,9 +50,9 @@ BM25 (FTS5, weighted as above) plus a small recency boost:
 adjusted = bm25 * (1 + 0.10 * exp(-age_days / 90))
 ```
 
-Scores are exposed as `score` (higher = better). The first 200 matches are read for snippets/boosts; if a query (or a
-tag/domain filter) can match more, a `count(*)` query supplies the exact `n`. Filters are applied in SQL, before the
-scan cap, so a rare tag cannot be buried behind common ones.
+Scores are exposed as `score` (higher = better). At least the first 200 matches (or `offset + limit`, if larger) are
+read for snippets/boosts; if a query (or a filter) can match more, a `count(*)` query supplies the exact `n`. Filters
+are applied in SQL, before the scan cap, so a rare tag cannot be buried behind common ones.
 
 ## Concurrency and failure behaviour
 
@@ -61,6 +65,9 @@ scan cap, so a rare tag cannot be buried behind common ones.
   rotated/appended line-wise.
 - Reads degrade quietly: an unreadable document is skipped, a corrupt index yields no hits, until the next successful
   rebuild.
+- HTTP uses `HTTP/1.1` keep-alive, gzip for larger bodies, and ETag/304/Cache-Control for static dashboard/tool
+  responses. The dashboard calls `GET /overview` once instead of separately scanning through stats/health/list/gaps/
+  doctor/pruned.
 
 ## Security model
 
