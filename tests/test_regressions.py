@@ -161,11 +161,14 @@ def test_http_put_requires_token(tmp_path):
     kb.token_file.write_text("secret")
     httpd, base = _serve_http(kb, token="secret")
     try:
-        res = json.load(urllib.request.urlopen(
-            urllib.request.Request(base + "/put", method="POST",
-                                   data=json.dumps({"text": GOOD}).encode(),
-                                   headers={"Content-Type": "application/json"}), timeout=5))
-        assert res["ok"] is False
+        try:
+            urllib.request.urlopen(
+                urllib.request.Request(base + "/put", method="POST",
+                                       data=json.dumps({"text": GOOD}).encode(),
+                                       headers={"Content-Type": "application/json"}), timeout=5)
+            raise AssertionError("expected 403 without a token")
+        except urllib.error.HTTPError as exc:
+            assert exc.code == 403
         res = json.load(urllib.request.urlopen(
             urllib.request.Request(base + "/put", method="POST",
                                    data=json.dumps({"text": GOOD}).encode(),

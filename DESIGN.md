@@ -53,7 +53,8 @@ posture is read-only.
 ## Deliberate non-goals
 
 - **No chunking/embeddings, no reranking, no LLM in the read path.** Retrieval must be deterministic and instant.
-- **No web UI.** The HTTP endpoints are enough for scripts and existing clients.
+- **No editor UI.** The dashboard is a small read-only/operator view (browse, search, gaps, doctor,
+  token-gated delete); it is not a collaborative editor or a replacement for Obsidian.
 - **No built-in curation.** Listing gaps is cheap and generic; deciding what to write is a human (or a separate
   curation job with your own model) rather than a hidden feature in the server.
 

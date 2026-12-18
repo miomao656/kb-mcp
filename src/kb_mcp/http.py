@@ -8,8 +8,9 @@ from urllib.parse import parse_qs, urlparse
 from . import __version__
 from .core import KB
 from .dashboard import DASHBOARD_HTML
-from .protocol import empty_listing, negotiate
-from .tools import TOOLS, dispatch
+from .protocol import is_modern, modern_version, rpc_error
+from .stdio import handle as handle_rpc
+from .tools import TOOLS, truncate_body
 
 MAX_BODY = 2_000_000
 
@@ -59,21 +60,31 @@ def make_handler(kb: KB, token: str | None = None):
                 while True:
                     line = self.rfile.readline(65536).strip()
                     if not line:
-                        break
+                        raise ValueError("malformed chunked body")
                     try:
                         size = int(line.split(b";")[0], 16)
                     except ValueError as exc:
                         raise ValueError("malformed chunked body") from exc
+                    if size < 0:
+                        raise ValueError("malformed chunked body")
                     if size == 0:
-                        self.rfile.readline(65536)  # trailing CRLF
+                        while self.rfile.readline(65536) not in (b"\r\n", b"\n", b""):
+                            pass
                         break
                     total += size
                     if total > MAX_BODY:
                         raise PayloadTooLarge(f"request body over {MAX_BODY} bytes")
-                    chunks.append(self.rfile.read(size))
-                    self.rfile.read(2)  # CRLF after each chunk
+                    chunk = self.rfile.read(size)
+                    if len(chunk) != size or self.rfile.read(2) != b"\r\n":
+                        raise ValueError("malformed chunked body")
+                    chunks.append(chunk)
                 return b"".join(chunks)
-            length = int(self.headers.get("Content-Length") or 0)
+            try:
+                length = int(self.headers.get("Content-Length") or 0)
+            except (TypeError, ValueError) as exc:
+                raise ValueError("invalid Content-Length") from exc
+            if length < 0:
+                raise ValueError("invalid Content-Length")
             if length > MAX_BODY:
                 raise PayloadTooLarge(f"request body over {MAX_BODY} bytes")
             return self.rfile.read(length)
@@ -104,7 +115,13 @@ def make_handler(kb: KB, token: str | None = None):
                                                  relax=one("relax") != "0"))
             if u.path == "/show":
                 doc = kb.show(one("id", ""))
-                return self._json(200, doc) if doc else self._json(404, {"error": "not found"})
+                if not doc:
+                    return self._json(404, {"error": "not found"})
+                limit = max(0, _int(one("max_chars"), 0))
+                if limit:
+                    doc = dict(doc)
+                    doc["body"] = truncate_body(doc["body"], limit)
+                return self._json(200, doc)
             if u.path == "/list":
                 return self._json(200, kb.list(tag=one("tag"), domain=one("domain")))
             if u.path == "/gaps":
@@ -129,14 +146,22 @@ def make_handler(kb: KB, token: str | None = None):
                     return self._too_large()
                 if msg is None:
                     return self._json(400, {"error": "invalid json"})
-                reply = self._rpc(msg)
+                header_error = self._check_modern_header(msg)
+                if header_error:
+                    return self._json(400, header_error)
+                try:
+                    reply = self._rpc(msg)
+                except Exception as exc:
+                    return self._json(500, {"jsonrpc": "2.0", "id": None,
+                                            "error": {"code": -32603, "message": str(exc)}})
                 if reply is None:  # notification(s) only
                     return self._send(202, b"", "text/plain")
                 if "text/event-stream" in (self.headers.get("Accept") or "").lower():
                     data = json.dumps(reply, ensure_ascii=False)
                     return self._send(200, ("event: message\ndata: " + data + "\n\n").encode(),
                                       "text/event-stream; charset=utf-8")
-                return self._json(200, reply)
+                status = 400 if self._reply_error(reply) else 200
+                return self._json(status, reply)
             if self.path == "/put":
                 try:
                     payload = self._body()
@@ -144,7 +169,19 @@ def make_handler(kb: KB, token: str | None = None):
                     return self._too_large()
                 if payload is None:
                     return self._json(400, {"error": "invalid json"})
-                return self._json(200, kb.put(payload.get("text", ""), token=self._auth()))
+                if not isinstance(payload, dict):
+                    return self._json(400, {"ok": False, "code": 400,
+                                            "error": "json body must be an object"})
+                text = payload.get("text", "")
+                if not isinstance(text, str):
+                    return self._json(400, {"ok": False, "code": 400,
+                                            "error": "text must be a string"})
+                etag = payload.get("etag") or self.headers.get("If-Match")
+                if etag is not None and not isinstance(etag, str):
+                    return self._json(400, {"ok": False, "code": 400,
+                                            "error": "etag must be a string"})
+                res = kb.put(text, token=self._auth(), etag=etag)
+                return self._json(int(res.get("code") or (200 if res.get("ok") else 400)), res)
             if self.path == "/delete":
                 try:
                     payload = self._body()
@@ -152,6 +189,8 @@ def make_handler(kb: KB, token: str | None = None):
                     return self._too_large()
                 if payload is None:
                     return self._json(400, {"error": "invalid json"})
+                if not isinstance(payload, dict):
+                    return self._json(400, {"error": "json body must be an object"})
                 res = kb.delete(str(payload.get("id") or ""), token=self._auth(),
                                 reason=str(payload.get("reason") or ""))
                 return self._json(int(res.get("code") or (200 if res.get("ok") else 400)), res)
@@ -161,40 +200,30 @@ def make_handler(kb: KB, token: str | None = None):
             if isinstance(msg, list):
                 replies = [r for r in (self._one(m) for m in msg if isinstance(m, dict)) if r]
                 return replies or None
+            if not isinstance(msg, dict):
+                return {"jsonrpc": "2.0", "id": None,
+                        "error": {"code": -32600, "message": "invalid request"}}
             return self._one(msg)
 
         def _one(self, msg: dict) -> dict | None:
-            mid, method = msg.get("id"), msg.get("method")
-            params = msg.get("params") or {}
-            if method == "initialize":
-                return {"jsonrpc": "2.0", "id": mid, "result": {
-                    "protocolVersion": negotiate(params.get("protocolVersion")),
-                    "serverInfo": {"name": "kb-mcp", "version": __version__},
-                    "capabilities": {"tools": {}}}}
-            if isinstance(method, str) and method in ("resources/list", "resources/templates/list",
-                                                      "prompts/list"):
-                return {"jsonrpc": "2.0", "id": mid, "result": empty_listing(method)}
-            if isinstance(method, str) and method.startswith("notifications/"):
+            return handle_rpc(kb, msg, self._auth() or default_token)
+
+        def _reply_error(self, reply) -> bool:
+            items = reply if isinstance(reply, list) else [reply]
+            codes = {-32020, -32021, -32022, -32600, -32602}
+            return any(isinstance(x, dict) and (x.get("error") or {}).get("code") in codes
+                       for x in items)
+
+        def _check_modern_header(self, msg) -> dict | None:
+            items = msg if isinstance(msg, list) else [msg]
+            modern = [x for x in items if isinstance(x, dict) and is_modern(x)]
+            if not modern:
                 return None
-            if method == "ping":
-                return {"jsonrpc": "2.0", "id": mid, "result": {}}
-            if method == "tools/list":
-                return {"jsonrpc": "2.0", "id": mid, "result": {"tools": TOOLS}}
-            if method == "tools/call":
-                try:
-                    text = dispatch(kb, params.get("name") or "",
-                                    params.get("arguments") or {},
-                                    token=self._auth() or default_token)
-                    return {"jsonrpc": "2.0", "id": mid,
-                            "result": {"content": [{"type": "text", "text": text}], "isError": False}}
-                except Exception as exc:
-                    return {"jsonrpc": "2.0", "id": mid,
-                            "result": {"content": [{"type": "text", "text": f"error: {exc}"}],
-                                       "isError": True}}
-            if mid is None:
-                return None
-            return {"jsonrpc": "2.0", "id": mid,
-                    "error": {"code": -32601, "message": f"method not found: {method}"}}
+            header = self.headers.get("MCP-Protocol-Version")
+            if not header or any(modern_version(x) != header for x in modern):
+                return rpc_error(None, -32020, "MCP-Protocol-Version header mismatch",
+                                 {"header": header, "requested": sorted({modern_version(x) for x in modern})})
+            return None
 
     return Handler
 

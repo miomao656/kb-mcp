@@ -6,7 +6,15 @@ import sys
 
 from . import __version__
 from .core import KB
-from .protocol import empty_listing, negotiate
+from .protocol import (
+    complete,
+    discover_result,
+    empty_listing,
+    is_modern,
+    negotiate,
+    rpc_error,
+    validate_modern,
+)
 from .tools import TOOLS, dispatch
 
 SERVER = {"name": "kb-mcp", "version": __version__}
@@ -25,8 +33,38 @@ class Writer:
 
 def handle(kb: KB, msg: dict, token: str | None) -> dict | None:
     """Process one JSON-RPC message; returns None for notifications."""
+    if not isinstance(msg, dict):
+        return rpc_error(None, -32600, "invalid request")
     mid, method = msg.get("id"), msg.get("method")
+    if isinstance(method, str) and method.startswith("notifications/"):
+        return None
     params = msg.get("params") or {}
+    if not isinstance(params, dict):
+        if mid is None:
+            return None
+        return rpc_error(mid, -32602, "params must be an object")
+
+    if is_modern(msg) or method == "server/discover":
+        err = validate_modern(msg)
+        if err:
+            return rpc_error(mid, err["code"], err["message"], err.get("data"))
+        if method == "server/discover":
+            return {"jsonrpc": "2.0", "id": mid, "result": discover_result(SERVER)}
+        if method in ("initialize", "ping"):
+            return rpc_error(mid, -32601, f"method not found: {method}")
+        if method == "tools/list":
+            result = {"tools": TOOLS}
+        elif isinstance(method, str) and method in ("resources/list", "resources/templates/list",
+                                                    "prompts/list"):
+            result = empty_listing(method)
+        elif method == "tools/call":
+            result = _tool_result(kb, params, token)
+        else:
+            if mid is None:
+                return None
+            return rpc_error(mid, -32601, f"method not found: {method}")
+        return {"jsonrpc": "2.0", "id": mid, "result": complete(result, SERVER)}
+
     if method == "initialize":
         return {"jsonrpc": "2.0", "id": mid, "result": {
             "protocolVersion": negotiate(params.get("protocolVersion")),
@@ -34,29 +72,35 @@ def handle(kb: KB, msg: dict, token: str | None) -> dict | None:
     if isinstance(method, str) and method in ("resources/list", "resources/templates/list",
                                               "prompts/list"):
         return {"jsonrpc": "2.0", "id": mid, "result": empty_listing(method)}
-    if isinstance(method, str) and method.startswith("notifications/"):
-        return None
     if method == "ping":
         return {"jsonrpc": "2.0", "id": mid, "result": {}}
     if method == "tools/list":
         return {"jsonrpc": "2.0", "id": mid, "result": {"tools": TOOLS}}
     if method == "tools/call":
-        name = params.get("name") or ""
-        try:
-            text = dispatch(kb, name, params.get("arguments") or {}, token=token)
-            return {"jsonrpc": "2.0", "id": mid,
-                    "result": {"content": [{"type": "text", "text": text}], "isError": False}}
-        except Exception as exc:  # keep the session alive on tool errors
-            return {"jsonrpc": "2.0", "id": mid,
-                    "result": {"content": [{"type": "text", "text": f"error: {exc}"}], "isError": True}}
+        return {"jsonrpc": "2.0", "id": mid, "result": _tool_result(kb, params, token)}
     if mid is not None:
-        return {"jsonrpc": "2.0", "id": mid,
-                "error": {"code": -32601, "message": f"method not found: {method}"}}
+        return rpc_error(mid, -32601, f"method not found: {method}")
     return None
+
+
+def _tool_result(kb: KB, params: dict, token: str | None) -> dict:
+    name = params.get("name") or ""
+    try:
+        text = dispatch(kb, name, params.get("arguments") or {}, token=token)
+        return {"content": [{"type": "text", "text": text}], "isError": False}
+    except Exception as exc:  # keep the session alive on tool errors
+        return {"content": [{"type": "text", "text": f"error: {exc}"}], "isError": True}
 
 
 def serve(kb: KB, token: str | None = None, stdin=None, stdout=None) -> None:
     write = Writer(stdout)
+
+    def safe(msg):
+        try:
+            return handle(kb, msg, token)
+        except Exception as exc:  # a bad request must not kill the stdio server
+            return rpc_error(msg.get("id") if isinstance(msg, dict) else None, -32603, str(exc))
+
     for line in stdin or sys.stdin:
         line = line.strip()
         if not line:
@@ -66,12 +110,12 @@ def serve(kb: KB, token: str | None = None, stdin=None, stdout=None) -> None:
         except json.JSONDecodeError:
             continue
         if isinstance(msg, list):  # JSON-RPC batch
-            replies = [r for r in (handle(kb, m, token) for m in msg if isinstance(m, dict)) if r]
+            replies = [r for r in (safe(m) for m in msg if isinstance(m, dict)) if r]
             if replies:
                 write(replies)
             continue
         if not isinstance(msg, dict):
             continue
-        reply = handle(kb, msg, token)
+        reply = safe(msg)
         if reply is not None:
             write(reply)

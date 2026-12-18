@@ -3,7 +3,7 @@
 Scope: `kb-mcp` is a **library** (`kb_mcp.KB`), a **CLI** (`kb-mcp …`), and a **server** (MCP over stdio and HTTP,
 plus a read-only dashboard). Every row below is either covered by a named test or explicitly out of scope.
 
-Verification for the whole table: `uv run pytest --cov=kb_mcp` → **82 tests, 100 % statement coverage**
+Verification for the whole table: `uv run pytest --cov=kb_mcp --cov-branch` → **128 tests, 100 % statement / 99 % branch coverage**
 (`--cov-fail-under=95` in CI). Test names live in `tests/test_usecases.py`,
 `tests/test_usecases_transports.py`, `tests/test_usecases_edges.py` and the older focused modules.
 
@@ -93,6 +93,12 @@ Verification for the whole table: `uv run pytest --cov=kb_mcp` → **82 tests, 1
 | U44 | Run as a service, restart on failure | `deploy/` unit | — (deployment artifact) |
 | U45 | CLI usable in scripts: `--json`, exit codes (1 on not-found/doctor/write failure, 2 on bad args) | `cli.py` | `test_uc_cli_read_commands`, `test_uc_cli_write_commands_and_audit`, `test_uc_cli_doctor_problems_exit_one` |
 | U46 | Library embedding (`KB` in-process) | `kb_mcp.KB` | `test_uc_*` (every core test uses the class directly) |
+| U47 | Read-side symlinks cannot expose Markdown outside the root | `_iter_paths`/`_find` resolved-path guard | `test_symlink_reads_stay_inside_root` |
+| U48 | Malformed JSON-RPC/REST bodies return structured errors and do not kill handlers; strict HTTP framing | request validation in `http.py`/`stdio.py` | `test_http_malformed_rpc_and_chunk_framing`, `test_http_negative_content_length_and_chunk_errors`, `test_stdio_bad_params_keeps_the_session_alive` |
+| U49 | Conditional writes with SHA-256 ETags reject stale updates with 409; writes are atomic UTF-8 | `KB.put`/`show`, `POST /put`, MCP `kb_put` | `test_put_etag_conflict_and_utf8`, `test_http_put_etag_and_invalid_fields` |
+| U50 | Cross-process index serialization, keywords indexing, bounded query logging | `_file_lock`, `reindex`, `_log_query` | `test_keywords_are_searchable`, `test_query_log_is_bounded` |
+| U51 | Modern MCP `2026-07-28` discovery/stateless tools while legacy initialize clients still work | `protocol.py`, shared `stdio` handler, HTTP header validation | `test_modern_protocol_discovery_and_stateless_tools`, `test_http_modern_protocol_header_and_result_type` |
+| U52 | `GET /show max_chars`, PUT status codes, malformed-field and log-record robustness | `http.py`, `core.gaps/pruned` | `test_http_show_max_chars_and_write_statuses`, `test_gaps_and_pruned_ignore_non_object_json`, `test_put_io_errors_are_returned` |
 
 ## 7. Explicitly out of scope (v0.2.x)
 

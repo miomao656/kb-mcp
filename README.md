@@ -25,8 +25,12 @@ kb-mcp --root ~/kb serve --port 8117      # MCP + REST + dashboard
 - **Ranked search** — FTS5 BM25 (`title ×10, tags ×5, hosts ×3, body ×1`) + recency boost, diacritic folding,
   tag/domain filters.
 - **MCP tools** — `kb_search`, `kb_show`, `kb_list`, `kb_gaps`, `kb_stats`, `kb_put` over stdio or `POST /mcp`.
+- **Modern MCP** — dual-era support: `server/discover` and stateless `2026-07-28` requests, plus legacy
+  `initialize` clients (`2025-06-18`, `2025-03-26`, `2024-11-05`).
 - **Curated by evidence** — every query is logged; `kb_gaps` shows the queries that found nothing (your docs backlog).
 - **Safe by default** — reads only; writes need a token file, and every deletion is audited.
+- **Safe concurrent writes** — atomic UTF-8 writes, optional SHA-256 ETags (`etag` / `If-Match`) to reject stale
+  updates with 409, and a cross-process index lock.
 - **Fast** — ~0.08 s rebuild for 300 docs, single-digit-ms HTTP search, no dependencies.
 
 ## Install
@@ -41,7 +45,7 @@ Or straight from the release / git:
 
 ```bash
 uv tool install "git+https://github.com/miomao656/kb-mcp"
-python3 -m pip install --user https://github.com/miomao656/kb-mcp/releases/download/v0.2.3/kb_mcp-0.2.3-py3-none-any.whl
+python3 -m pip install --user https://github.com/miomao656/kb-mcp/releases/download/v0.3.0/kb_mcp-0.3.0-py3-none-any.whl
 ```
 
 Python 3.10+, stdlib only.
@@ -86,16 +90,17 @@ Tool names appear as `kb_search`/`kb_show` (or `mcp__kb__kb_search` in DSH).
 | [docs/mcp.md](docs/mcp.md) | tools, JSON-RPC details, protocol negotiation, harness configs |
 | [docs/deployment.md](docs/deployment.md) | systemd, exposure/auth, backups, upgrades, Docker |
 | [docs/operations.md](docs/operations.md) | curation loop, deletion audit, performance, troubleshooting |
-| [USE-CASES.md](USE-CASES.md) | supported contract: 46 use cases → the test proving each |
+| [USE-CASES.md](USE-CASES.md) | supported contract: 52 use cases → the test proving each |
 | [CHANGELOG.md](CHANGELOG.md) | version history |
 
 Writes (opt-in): create `<root>/_meta/token`, then `kb-mcp put`/`POST /put` (REST requires `X-KB-Token`).
+Pass `--etag` / `etag` / `If-Match` to make an update conditional on the current document version.
 The dashboard is read-only until a token is entered. Bind to localhost or put it behind your own auth.
 
 ## Development
 
 ```bash
-uv run pytest --cov=kb_mcp          # 82 tests, 100 % statement coverage (gate 95 %)
+uv run pytest --cov=kb_mcp --cov-branch  # 128 tests, 100 % statement / 99 % branch (gate 95 %)
 uv run ruff check src tests
 bash -n install.sh
 ```

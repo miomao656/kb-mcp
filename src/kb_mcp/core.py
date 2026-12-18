@@ -16,12 +16,19 @@ import os
 import pathlib
 import re
 import sqlite3
+import tempfile
 import threading
 import time
+
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - Windows has no fcntl
+    fcntl = None
 
 from .frontmatter import as_list, parse
 
 SKIP_DIRS = {"_meta", "_sources", ".git", "_raw", "__pycache__"}
+MAX_LOGGED_QUERY = 2000
 _ID_OK = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 _SECRETISH = re.compile(
     r"(?i)\b(password|passwd|secret|token|api[_-]?key|client[_-]?secret|private[_-]?key)\b"
@@ -70,6 +77,12 @@ class KB:
             rel = p.relative_to(self.root)
             if p.name == "INDEX.md" or any(part in SKIP_DIRS for part in rel.parts[:-1]):
                 continue
+            try:
+                resolved = p.resolve()
+            except OSError:
+                continue
+            if not self._inside(resolved):
+                continue
             yield p
 
     @staticmethod
@@ -93,7 +106,7 @@ class KB:
         docs = []
         for p in self._iter_paths():
             try:
-                raw = p.read_text(errors="replace")
+                raw = p.read_text(encoding="utf-8", errors="replace")
             except OSError:
                 continue
             docs.append(self._doc(p, raw, self.root))
@@ -112,7 +125,7 @@ class KB:
         # frontmatter id may differ from the filename: scan (ids are small, this is rare)
         for p in self._iter_paths():
             try:
-                fm, _ = parse(p.read_text(errors="replace"))
+                fm, _ = parse(p.read_text(encoding="utf-8", errors="replace"))
             except OSError:
                 continue
             if str(fm.get("id") or "").strip() == doc_id:
@@ -131,29 +144,63 @@ class KB:
         if not p:
             return None
         try:
-            raw = p.read_text(errors="replace")
+            raw = p.read_text(encoding="utf-8", errors="replace")
         except OSError:
             return None
-        return self._doc(p, raw, self.root)
+        doc = self._doc(p, raw, self.root)
+        doc["etag"] = hashlib.sha256(raw.encode("utf-8")).hexdigest()
+        return doc
 
-    def put(self, text: str, token: str | None = None) -> dict:
+    @staticmethod
+    def _atomic_write(path: pathlib.Path, text: str) -> None:
+        fd, tmp_name = tempfile.mkstemp(prefix=path.name + ".", suffix=".tmp",
+                                        dir=str(path.parent))
+        tmp = pathlib.Path(tmp_name)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8", newline="") as fh:
+                fh.write(text)
+                fh.flush()
+                os.fsync(fh.fileno())
+            os.replace(tmp, path)
+        finally:
+            with contextlib.suppress(OSError):
+                tmp.unlink()
+
+    def put(self, text: str, token: str | None = None, etag: str | None = None) -> dict:
         """Create/update one document. Requires the write token when one is configured."""
         if not self._authorised(token):
-            return {"ok": False, "error": "writes disabled (no token file) or bad token"}
+            return {"ok": False, "code": 403,
+                    "error": "writes disabled (no token file) or bad token"}
         fm, _ = parse(text)
         doc_id = str(fm.get("id") or "").strip()
         if not doc_id:
-            return {"ok": False, "error": "frontmatter needs an `id:`"}
+            return {"ok": False, "code": 400, "error": "frontmatter needs an `id:`"}
         if not _ID_OK.match(doc_id):
-            return {"ok": False, "error": "id must match [A-Za-z0-9][A-Za-z0-9._-]{0,127}"}
+            return {"ok": False, "code": 400,
+                    "error": "id must match [A-Za-z0-9][A-Za-z0-9._-]{0,127}"}
         existing = self._find(doc_id)
         dest = existing if existing else (self.root / f"{doc_id}.md")
         if not self._inside(dest.resolve()):
-            return {"ok": False, "error": "path escapes the KB root"}
-        dest.parent.mkdir(parents=True, exist_ok=True)
-        dest.write_text(text)
+            return {"ok": False, "code": 400, "error": "path escapes the KB root"}
+        current = None
+        if existing is not None:
+            try:
+                current = hashlib.sha256(
+                    existing.read_text(encoding="utf-8", errors="replace").encode("utf-8")
+                ).hexdigest()
+            except OSError as exc:
+                return {"ok": False, "code": 500, "error": str(exc)}
+        if etag is not None and etag != current:
+            return {"ok": False, "code": 409, "error": "etag mismatch",
+                    "etag": current}
+        try:
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            self._atomic_write(dest, text)
+        except OSError as exc:
+            return {"ok": False, "code": 500, "error": str(exc)}
         self.reindex()
-        return {"ok": True, "id": doc_id, "path": str(dest.relative_to(self.root))}
+        return {"ok": True, "id": doc_id, "path": str(dest.relative_to(self.root)),
+                "etag": hashlib.sha256(text.encode("utf-8")).hexdigest()}
 
     def delete(self, doc_id: str, token: str | None = None, reason: str = "") -> dict:
         """Remove one document. Requires the write token when one is configured.
@@ -197,9 +244,12 @@ class KB:
         out = []
         for line in lines[-max(1, int(limit)):]:
             try:
-                out.append(json.loads(line))
+                rec = json.loads(line)
             except ValueError:
                 continue
+            if not isinstance(rec, dict):
+                continue
+            out.append(rec)
         out.reverse()
         return out
 
@@ -227,49 +277,70 @@ class KB:
             db.execute("PRAGMA query_only=1")
         return db
 
+    @contextlib.contextmanager
+    def _file_lock(self):
+        """Serialize index rebuilds across processes sharing the same index path."""
+        lock_path = self.index_path.with_name(self.index_path.name + ".lock")
+        lock_path.parent.mkdir(parents=True, exist_ok=True)
+        fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o600)
+        try:
+            if fcntl is not None:
+                fcntl.flock(fd, fcntl.LOCK_EX)
+            yield
+        finally:
+            if fcntl is not None:
+                fcntl.flock(fd, fcntl.LOCK_UN)
+            os.close(fd)
+
     def reindex(self, force: bool = True) -> bool:
         """Rebuild atomically when the tree changed. Returns True when rewritten."""
         with self._lock:
-            sig = self._signature()
-            if not force and self._signature_matches(sig):
-                self._check_at = time.time()
-                return False
-            tmp = self.index_path.with_name(self.index_path.name + ".tmp")
-            for p in (tmp, pathlib.Path(f"{tmp}-wal"), pathlib.Path(f"{tmp}-shm")):
-                with contextlib.suppress(OSError):
-                    p.unlink()
             self.index_path.parent.mkdir(parents=True, exist_ok=True)
-            db = sqlite3.connect(tmp)
-            try:
-                db.execute(
-                    "CREATE VIRTUAL TABLE docs USING fts5(id UNINDEXED, title, tags, hosts, body,"
-                    " tokenize=\"porter unicode61 remove_diacritics 2\")"
-                )
-                db.execute(
-                    "CREATE TABLE docmeta(id TEXT PRIMARY KEY, title TEXT, updated TEXT, domain TEXT,"
-                    " path TEXT, tags TEXT, hosts TEXT)"
-                )
-                db.execute("CREATE TABLE meta(k TEXT PRIMARY KEY, v TEXT)")
-                docs = self.load()
-                for d in docs:
-                    db.execute(
-                        "INSERT INTO docs(id,title,tags,hosts,body) VALUES (?,?,?,?,?)",
-                        (d["id"], d["title"], " ".join(d["tags"]), " ".join(d["hosts"]), d["body"]),
-                    )
-                    db.execute(
-                        "INSERT OR REPLACE INTO docmeta VALUES (?,?,?,?,?,?,?)",
-                        (d["id"], d["title"], d["updated"], d["domain"], d["path"],
-                         " ".join(d["tags"]), " ".join(d["hosts"])),
-                    )
-                built = time.strftime("%Y-%m-%dT%H:%M:%S")
-                db.execute("INSERT INTO meta VALUES('sig',?)", (sig,))
-                db.execute("INSERT INTO meta VALUES('built',?)", (built,))
-                db.commit()
-            finally:
-                db.close()
-            os.replace(tmp, self.index_path)
-            self._check_at, self._built = time.time(), built
-            return True
+            with self._file_lock():
+                sig = self._signature()
+                if not force and self._signature_matches(sig):
+                    self._check_at = time.time()
+                    return False
+                fd, tmp_name = tempfile.mkstemp(prefix=self.index_path.name + ".",
+                                                suffix=".tmp", dir=str(self.index_path.parent))
+                os.close(fd)
+                tmp = pathlib.Path(tmp_name)
+                try:
+                    db = sqlite3.connect(tmp)
+                    try:
+                        db.execute(
+                            "CREATE VIRTUAL TABLE docs USING fts5(id UNINDEXED, title, tags, hosts, body,"
+                            " tokenize=\"porter unicode61 remove_diacritics 2\")"
+                        )
+                        db.execute(
+                            "CREATE TABLE docmeta(id TEXT PRIMARY KEY, title TEXT, updated TEXT, domain TEXT,"
+                            " path TEXT, tags TEXT, hosts TEXT)"
+                        )
+                        db.execute("CREATE TABLE meta(k TEXT PRIMARY KEY, v TEXT)")
+                        docs = self.load()
+                        for d in docs:
+                            db.execute(
+                                "INSERT INTO docs(id,title,tags,hosts,body) VALUES (?,?,?,?,?)",
+                                (d["id"], d["title"], " ".join(d["tags"] + d["keywords"]),
+                                 " ".join(d["hosts"]), d["body"]),
+                            )
+                            db.execute(
+                                "INSERT OR REPLACE INTO docmeta VALUES (?,?,?,?,?,?,?)",
+                                (d["id"], d["title"], d["updated"], d["domain"], d["path"],
+                                 " ".join(d["tags"]), " ".join(d["hosts"])),
+                            )
+                        built = time.strftime("%Y-%m-%dT%H:%M:%S")
+                        db.execute("INSERT INTO meta VALUES('sig',?)", (sig,))
+                        db.execute("INSERT INTO meta VALUES('built',?)", (built,))
+                        db.commit()
+                    finally:
+                        db.close()
+                    os.replace(tmp, self.index_path)
+                finally:
+                    with contextlib.suppress(OSError):
+                        tmp.unlink()
+                self._check_at, self._built = time.time(), built
+                return True
 
     def _signature_matches(self, sig: str) -> bool:
         if not self.index_path.exists():
@@ -407,7 +478,8 @@ class KB:
         try:
             self.meta.mkdir(parents=True, exist_ok=True)
             self._rotate(self.meta / "queries.jsonl")
-            rec = {"ts": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "q": query, "n": out["n"],
+            rec = {"ts": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+                   "q": str(query)[:MAX_LOGGED_QUERY], "n": out["n"],
                    "top": [h["id"] for h in out["hits"][:3]]}
             with open(self.meta / "queries.jsonl", "a", encoding="utf-8") as fh:
                 fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
@@ -429,6 +501,8 @@ class KB:
                 try:
                     rec = json.loads(line)
                 except ValueError:
+                    continue
+                if not isinstance(rec, dict):
                     continue
                 q = str(rec.get("q") or "").strip().lower()
                 if not q:

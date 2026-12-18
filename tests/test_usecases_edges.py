@@ -147,7 +147,7 @@ def test_uc_http_chunked_empty_body_is_ignored(tmp_path):
     kb = vault(tmp_path)
     httpd, port = serve(kb)
     try:
-        data = _raw_chunked(port, b"\r\n0\r\n\r\n")
+        data = _raw_chunked(port, b"0\r\n\r\n")
         assert b"202" in data.split(b"\r\n")[0]   # empty message: accepted, no reply
     finally:
         httpd.shutdown()

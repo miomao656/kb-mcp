@@ -24,7 +24,7 @@ jobs:
       - name: Installer syntax
         run: bash -n install.sh
       - name: Test (coverage gate 95%)
-        run: pytest -q --cov=kb_mcp --cov-report=term-missing --cov-fail-under=95
+        run: pytest -q --cov=kb_mcp --cov-branch --cov-report=term-missing --cov-fail-under=95
   build:
     runs-on: ubuntu-latest
     needs: test

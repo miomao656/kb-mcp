@@ -42,6 +42,7 @@ def main(argv: list[str] | None = None) -> int:
     put = sub.add_parser("put")
     put.add_argument("file", help="markdown file, or - for stdin")
     put.add_argument("--token", help="write token (env KB_TOKEN)")
+    put.add_argument("--etag", help="only update when the current document has this sha256 etag")
 
     dl = sub.add_parser("delete", help="remove one document (audited to _meta/pruned.jsonl)")
     dl.add_argument("id")
@@ -110,7 +111,7 @@ def _run(kb: KB, args) -> int:
         else:
             with open(args.file, encoding="utf-8") as fh:
                 text = fh.read()
-        res = kb.put(text, token=args.token or os.environ.get("KB_TOKEN"))
+        res = kb.put(text, token=args.token or os.environ.get("KB_TOKEN"), etag=args.etag)
         print(json.dumps(res))
         return 0 if res.get("ok") else 1
     if args.cmd == "delete":

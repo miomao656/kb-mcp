@@ -266,8 +266,11 @@ def test_uc_http_chunked_body(vault):
 def test_uc_http_write_endpoints_are_token_gated(vault):
     httpd, base = serve(vault)
     try:
-        status, res = post(base, "/put", {"text": DOC % ("new", "New", "ops", "body")})
-        assert res["ok"] is False
+        try:
+            post(base, "/put", {"text": DOC % ("new", "New", "ops", "body")})
+            assert False, "expected 403 without a token"
+        except urllib.error.HTTPError as e:
+            assert e.code == 403
         try:
             post(base, "/delete", {"id": "backup"})
             assert False, "expected 403 without a token"

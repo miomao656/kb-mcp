@@ -11,7 +11,7 @@ import time
 
 from kb_mcp import KB
 from kb_mcp.frontmatter import as_list, parse
-from kb_mcp.protocol import PROTOCOL, SUPPORTED, empty_listing, negotiate
+from kb_mcp.protocol import LEGACY_PROTOCOL, PROTOCOL, SUPPORTED, empty_listing, negotiate
 
 
 # --------------------------------------------------------------- fixtures
@@ -319,8 +319,8 @@ def test_uc_empty_frontmatter_lines_are_ignored():
 # --------------------------------------------------------------- protocol
 def test_uc_protocol_negotiation_and_empty_listings():
     assert negotiate("2024-11-05") == "2024-11-05"
-    assert negotiate("1999-01-01") == PROTOCOL
-    assert negotiate(None) == PROTOCOL
+    assert negotiate("1999-01-01") == LEGACY_PROTOCOL
+    assert negotiate(None) == LEGACY_PROTOCOL
     assert set(SUPPORTED) and PROTOCOL in SUPPORTED
     for method, key in (("resources/list", "resources"),
                         ("resources/templates/list", "resourceTemplates"),

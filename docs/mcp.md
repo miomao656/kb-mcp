@@ -9,26 +9,32 @@ same on either.
 | tool | arguments | result |
 |---|---|---|
 | `kb_search` | `query` (required), `limit` (8), `tags` (array), `domain` | JSON `{query, n, hits:[{id,title,updated,domain,path,snippet,score}]}` |
-| `kb_show` | `id` (required), `max_chars` (0 = full) | markdown: title, metadata JSON, body (optionally truncated) |
+| `kb_show` | `id` (required), `max_chars` (0 = full) | markdown: title, metadata JSON (including `etag`), body (optionally truncated) |
 | `kb_list` | `tag`, `domain`, `limit` (500) | JSON array `[{id,title,updated,domain,path,tags}]` |
 | `kb_gaps` | `days` (7) | JSON `{days, misses:[[count, query]], frequent:[[count, query]]}` |
 | `kb_stats` | — | JSON: doc count, bytes, domains, tags, index path/build time, query+prune counts |
-| `kb_put` | `text` (full markdown incl. frontmatter) | JSON `{ok, id, path}` or `{ok:false, error}`; needs a write token |
+| `kb_put` | `text` (full markdown incl. frontmatter), optional `etag` | JSON `{ok, id, path, etag}` or `{ok:false, code, error}`; needs a write token; stale `etag` gives 409 |
 
 There is deliberately **no delete tool**: removing documents is an operator action (`kb-mcp delete`, `POST /delete`).
 
 ## Wire protocol
 
-- JSON-RPC 2.0. Supported methods: `initialize`, `ping`, `tools/list`, `tools/call`, plus
+- JSON-RPC 2.0. Legacy clients use `initialize`, `ping`, `tools/list`, `tools/call`, plus
   `notifications/*` (no reply) and the empty listings `resources/list`, `resources/templates/list`, `prompts/list`.
-- `initialize` negotiates the protocol version: it echoes the client's version when it is one of
-  `2025-06-18`, `2025-03-26`, `2024-11-05`, else answers its own latest. `serverInfo.version` is the package version.
+  Legacy `initialize` echoes a supported `2025-06-18` / `2025-03-26` / `2024-11-05` or answers
+  `2025-06-18`.
+- Modern `2026-07-28` clients use per-request `_meta` (`io.modelcontextprotocol/protocolVersion`,
+  `clientCapabilities`), `server/discover`, and stateless `tools/list` / `tools/call`. Modern results include
+  `resultType: "complete"` and `_meta["io.modelcontextprotocol/serverInfo"]`. `initialize`/`ping` are not part
+  of the modern path. Unsupported versions return `-32022` with the supported list; missing capabilities
+  return `-32602`. `serverInfo.version` is the package version.
 - Batches are supported. Notifications get `202 Accepted` (HTTP) or no line (stdio).
 - Unknown methods return `-32601`; tool failures return an `isError: true` content block so the agent can recover
   without a broken session.
 - HTTP: `POST /mcp` with `Accept: text/event-stream` answers a single SSE frame (`event: message`), otherwise plain
-  JSON. Bodies may use `Content-Length` or `Transfer-Encoding: chunked`; malformed chunking is `400`, anything over
-  2 MB is `413`.
+  JSON. Modern HTTP requests must send `MCP-Protocol-Version` matching the request `_meta` (mismatch is
+  `400` / `-32020`). Bodies may use `Content-Length` or `Transfer-Encoding: chunked`; malformed lengths/chunking
+  are `400`, anything over 2 MB is `413`.
 
 ## stdio config (one JSON object, any harness)
 
@@ -73,3 +79,6 @@ Remote MCP clients take `{ "url": "http://host:8117/mcp" }`. REST stays availabl
 - stdio: `KB_TOKEN` environment variable, or `<root>/_meta/token` read by `KB` (no env needed if the file exists).
 - HTTP: header `X-KB-Token` (or `Authorization: Bearer …`) on the `POST /mcp` request; `--token` only supplies a
   server-side fallback for tool calls.
+
+`kb_show` includes the current document `etag`; pass it as `kb_put.etag` (or `POST /put` `etag` / `If-Match`) to
+reject a stale update with 409. Omit it to preserve the legacy last-writer-wins behavior.

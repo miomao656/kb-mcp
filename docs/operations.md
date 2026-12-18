@@ -30,7 +30,7 @@ Exit codes: `0` success, `1` not-found/doctor-problems/write-refused, `2` bad ar
 ## Deletion audit
 
 Every delete appends `{id, path, reason, ts}` to `<root>/_meta/pruned.jsonl`. Read it back with
-`kb-mcp` (no command) → `GET /pruned` or the dashboard "recent deletions" panel. Kept small by design; rotate or
+`GET /pruned` or the dashboard "recent deletions" panel. Kept small by design; rotate or
 delete the file when you no longer need it.
 
 ## Performance expectations

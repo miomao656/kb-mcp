@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.3.0 — 2026-12-18
+
+### Added
+
+- Dual-era MCP support: modern `2026-07-28` stateless requests (`server/discover`, `resultType`, per-request
+  `_meta`, `MCP-Protocol-Version` validation) alongside legacy `initialize` clients through `2025-06-18`.
+- SHA-256 document ETags in `kb_show`, `POST /put` (`etag` / `If-Match`) and `kb_put`; stale conditional writes
+  return 409. Writes are atomic UTF-8 (`temp + fsync + os.replace`).
+- Cross-process index rebuild lock and unique temp indexes; frontmatter `keywords` are searchable with tags.
+
+### Fixed
+
+- Read-side symlinks pointing outside `KB_ROOT` are skipped; they can no longer be indexed or shown through an id.
+- Malformed JSON-RPC params, non-object REST bodies, invalid `Content-Length` and malformed chunk framing return
+  structured errors instead of crashing handlers or killing stdio sessions.
+- `GET /show?max_chars=` now truncates documents like the MCP tool.
+- `POST /put` now returns 403/400/409/500 statuses instead of always 200.
+- `gaps()` / `pruned()` ignore valid non-object JSON records; logged queries are bounded to 2,000 characters.
+- Documentation: test counts, dashboard description, `/pruned` lookup, protocol matrix, write statuses and
+  use-case coverage updated.
+
 ## 0.2.3 — 2026-12-18
 
 ### Changed

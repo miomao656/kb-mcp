@@ -57,7 +57,11 @@ TOOLS: list[dict[str, Any]] = [
                        "server has a write token.",
         "inputSchema": {
             "type": "object",
-            "properties": {"text": {"type": "string", "description": "full markdown incl. frontmatter"}},
+            "properties": {
+                "text": {"type": "string", "description": "full markdown incl. frontmatter"},
+                "etag": {"type": "string",
+                         "description": "optional sha256 etag from show; rejects stale updates with 409"},
+            },
             "required": ["text"],
         },
     },
@@ -76,11 +80,9 @@ def dispatch(kb: KB, name: str, args: dict, token: str | None = None) -> str:
         doc = kb.show(str(args.get("id", "")))
         if not doc:
             return f"not found: {args.get('id')}"
-        meta = {k: doc[k] for k in ("id", "title", "updated", "tags", "hosts", "path")}
-        body = doc["body"]
+        meta = {k: doc[k] for k in ("id", "title", "updated", "tags", "hosts", "path", "etag")}
         limit = max(0, _int(args.get("max_chars", 0), 0))
-        if limit and len(body) > limit:
-            body = body[:limit] + f"\n\n… [truncated at {limit} chars; doc is {len(body)}]"
+        body = truncate_body(doc["body"], limit)
         return f"# {doc['title']}\n\n{json.dumps(meta, ensure_ascii=False)}\n\n{body}"
     if name == "kb_list":
         limit = max(1, _int(args.get("limit", LIST_CAP), LIST_CAP))
@@ -91,7 +93,8 @@ def dispatch(kb: KB, name: str, args: dict, token: str | None = None) -> str:
     if name == "kb_stats":
         return json.dumps(kb.stats(), ensure_ascii=False)
     if name == "kb_put":
-        return json.dumps(kb.put(args.get("text", ""), token=token), ensure_ascii=False)
+        return json.dumps(kb.put(args.get("text", ""), token=token, etag=args.get("etag")),
+                          ensure_ascii=False)
     raise ValueError(f"unknown tool: {name}")
 
 
@@ -100,3 +103,10 @@ def _int(value, default: int) -> int:
         return int(value)
     except (TypeError, ValueError):
         return default
+
+
+def truncate_body(body: str, limit: int) -> str:
+    """Truncate a document body for a bounded MCP/REST response, preserving the marker."""
+    if limit and len(body) > limit:
+        return body[:limit] + f"\n\n… [truncated at {limit} chars; doc is {len(body)}]"
+    return body

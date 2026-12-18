@@ -23,8 +23,9 @@ markdown tree (your docs, in git if you like)
 - Frontmatter is a small YAML subset: `id`, `title`, `updated`, `tags`, `keywords`, `hosts` (scalars or inline/block
   lists). `id` is what agents cite; it may differ from the filename and is resolved in three passes: relative path,
   filename/stem, then a frontmatter scan.
-- The body is stored verbatim and indexed column-wise: `title ×10`, `tags ×5`, `hosts ×3`, `body ×1`. The tokenizer
-  is `porter unicode61 remove_diacritics 2`, so `unslop`/`ümłaut` behave like their plain forms.
+- The body is stored verbatim and indexed column-wise: `title ×10`, `tags ×5`, `hosts ×3`, `body ×1` (frontmatter
+  `keywords` are indexed with tags). The tokenizer is `porter unicode61 remove_diacritics 2`, so
+  `unslop`/`ümłaut` behave like their plain forms.
 
 ## Index lifecycle
 
@@ -51,8 +52,11 @@ scan cap, so a rare tag cannot be buried behind common ones.
 
 ## Concurrency and failure behaviour
 
-- One `KB` instance per process; index rebuilds take a lock, and SQLite connections are opened per read and closed
+- One `KB` instance per process; index rebuilds take an in-process lock plus a cross-process file lock (POSIX
+  `flock`; a unique temp index is used everywhere), and SQLite connections are opened per read and closed
   immediately (`PRAGMA query_only`). The HTTP server is threaded, so many agents can read concurrently.
+- `put` writes UTF-8 through a temp file + fsync + `os.replace`; it can return the current `etag`, and accepts an
+  optional `etag`/`If-Match` to reject a stale overwrite with 409. Omitting the etag keeps last-writer-wins.
 - Query logging and deletion auditing are best-effort: an I/O error there never fails the request, and both files are
   rotated/appended line-wise.
 - Reads degrade quietly: an unreadable document is skipped, a corrupt index yields no hits, until the next successful
@@ -65,5 +69,6 @@ scan cap, so a rare tag cannot be buried behind common ones.
 - REST writes (`POST /put`, `POST /delete`) require `X-KB-Token`/`Bearer`; the `--token` server option is only a
   fallback for the MCP `kb_put` tool over HTTP.
 - Writes cannot escape the root: ids are restricted to `[A-Za-z0-9][A-Za-z0-9._-]{0,127}` and resolved paths
-  (including symlinks) must stay inside `KB_ROOT`.
+  (including symlinks) must stay inside `KB_ROOT`. Reads skip symlinked `.md` files whose resolved target leaves
+  `KB_ROOT`.
 - `doctor` flags duplicate ids, unsafe ids and lines that look like secrets; deletion is audited to `_meta/pruned.jsonl`.

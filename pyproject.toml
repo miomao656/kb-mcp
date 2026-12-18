@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "kb-mcp"
-version = "0.2.3"
+version = "0.3.0"
 description = "Zero-dependency markdown knowledge base: SQLite FTS5 search + MCP server (stdio and HTTP) for any agent harness."
 readme = "README.md"
 license = { text = "MIT" }
