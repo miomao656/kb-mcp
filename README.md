@@ -59,7 +59,7 @@ Or straight from the release / git:
 
 ```bash
 uv tool install "git+https://github.com/miomao656/kb-scout"
-python3 -m pip install --user https://github.com/miomao656/kb-scout/releases/download/v1.1.0/kb_scout-1.1.0-py3-none-any.whl
+python3 -m pip install --user https://github.com/miomao656/kb-scout/releases/download/v1.1.1/kb_scout-1.1.1-py3-none-any.whl
 ```
 
 Python 3.10+, stdlib only.
@@ -139,7 +139,7 @@ The dashboard is read-only until a token is entered. Bind to localhost or put it
 ## Development
 
 ```bash
-uv run pytest --cov=kb_scout --cov-branch  # 158 tests, 98 % statement / 97 % branch (gate 95 %)
+uv run pytest --cov=kb_scout --cov-branch  # 173 tests, 100 % statement / 100 % branch (gate 100 %)
 uv run ruff check src tests
 bash -n install.sh
 ```

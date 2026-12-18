@@ -3,8 +3,8 @@
 Scope: `kb-scout` is a **library** (`kb_scout.KB`), a **CLI** (`kb-scout …`), and a **server** (MCP over stdio and HTTP,
 plus a read-only dashboard). Every row below is either covered by a named test or explicitly out of scope.
 
-Verification for the whole table: `uv run pytest --cov=kb_scout --cov-branch` → **158 tests, 98 % statement / 97 % branch coverage**
-(`--cov-fail-under=95` in CI). Test names live in `tests/test_usecases.py`,
+Verification for the whole table: `uv run pytest --cov=kb_scout --cov-branch` → **173 tests, 100 % statement / 100 % branch coverage**
+(`--cov-fail-under=100` in CI). Test names live in `tests/test_usecases.py`,
 `tests/test_usecases_transports.py`, `tests/test_usecases_edges.py` and the older focused modules.
 
 ## Actors
@@ -139,4 +139,4 @@ Verification for the whole table: `uv run pytest --cov=kb_scout --cov-branch` �
 
 1. Add the row here (actor, behaviour, expected failure mode).
 2. Write the failing test in `tests/` and name it after the row (`test_uc_*`).
-3. Implement, keep `pytest --cov-fail-under=95` green (currently 100 %), update the "Covered by" column.
+3. Implement, keep `pytest --cov-fail-under=100` green (currently 100 %), update the "Covered by" column.

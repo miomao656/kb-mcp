@@ -14,7 +14,7 @@ python3 -m ruff check src tests
 bash -n install.sh
 ```
 
-The CI gate is 95% branch-aware coverage; keep new behavior covered and update the use-case table in `USE-CASES.md`
+The CI gate is 100% branch-aware coverage; keep new behavior covered and update the use-case table in `USE-CASES.md`
 when adding a documented contract. For integration work, test both the legacy `initialize` MCP path and the modern
 `2026-07-28` stateless path, plus stdio and HTTP transports.
 

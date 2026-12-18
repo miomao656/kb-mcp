@@ -23,8 +23,8 @@ jobs:
         run: ruff check src tests
       - name: Installer syntax
         run: bash -n install.sh
-      - name: Test (coverage gate 95%)
-        run: pytest -q --cov=kb_scout --cov-branch --cov-report=term-missing --cov-fail-under=95
+      - name: Test (coverage gate 100%)
+        run: pytest -q --cov=kb_scout --cov-branch --cov-report=term-missing --cov-fail-under=100
   build:
     runs-on: ubuntu-latest
     needs: test

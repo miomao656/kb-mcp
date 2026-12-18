@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.1.1 — 2026-12-18
+
+### Quality
+
+- Added 15 targeted edge-case tests covering defensive platform/pool/query-log/index-recovery
+  branches; the suite now reports **100 % statement and 100 % branch coverage** (173 tests).
+- CI coverage gate raised from 95 % to **100 %** (`--cov-fail-under=100`); contributing and
+  use-case docs updated.
+
 ## 1.1.0 — 2026-12-18
 
 ### Performance (optional scale work)
