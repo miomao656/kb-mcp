@@ -1,0 +1,112 @@
+# Changelog
+
+## 0.2.3 — 2026-12-18
+
+### Changed
+
+- Documentation cleanup: replaced internal host/service examples and paths with generic wording; removed the
+  internal harness example and generated onboarding delivery metadata from the repository.
+
+### Fixed
+
+- **Multi-term search missed documents that covered most of the query.** FTS5 reads space-joined terms as AND, so
+  `alpha beta gamma` returned nothing when no single document held all three terms — even with a document covering
+  two of them. `KB.search` now retries with OR when AND matches nothing outside the meta docs; bm25 still ranks
+  documents matching more terms higher. Pass `relax=False` (or `GET /search?relax=0`) when measuring coverage,
+  where a single-term overlap must not count as an answer.
+- **The reported total contradicted the hits on the relaxed path.** The exact count was computed with the AND
+  expression, so a relaxed result set could report `n: 0` alongside ten hits. It is now counted with the
+  expression that actually produced the rows.
+- **Gap-list and digest documents led the results for the very topic they list as undocumented**, because they
+  quote queries verbatim. Documents whose id starts with `kb-open-gaps` or `kb-digest-` now sort below real
+  content, and do not count as coverage when deciding whether to relax.
+
+## 0.2.1 — 2026-12-13
+
+Review pass: correctness, protocol completeness, coverage, install and docs.
+
+### Fixed
+
+- **MCP `initialize` reported `serverInfo.version` 0.1.1** regardless of the package version; it now reports the real
+  version (`__version__`).
+- **Protocol-version negotiation**: the client's requested version is echoed when supported (`2025-06-18`,
+  `2025-03-26`, `2024-11-05`), otherwise the server answers its latest.
+- **Resource/prompt listings** (`resources/list`, `resources/templates/list`, `prompts/list`) now answer with empty
+  lists instead of `-32601`, so strict MCP clients (and DSH) can mount the server without probe errors.
+- **Tag/domain search filters were applied after the 200-row scan cap**, so a rare tag could be silently missed;
+  filters now run in SQL and the exact `n` is computed with the same filters.
+- **`kb-mcp reindex` always rebuilt**; it is now incremental by default with `--force` to rebuild.
+- **Malformed chunked request bodies returned 202**; they are now `400`, and bodies over 2 MB are refused with `413`
+  for `/mcp`, `/put` and `/delete`.
+- REST write endpoints honour the documented model: `POST /put` / `POST /delete` require the token header, while
+  `serve --token` only supplies the MCP `kb_put` fallback (the CLI help said otherwise).
+- CLI `put` reads files as UTF-8 explicitly, and `kb-mcp show` now prints id/updated/path/tags alongside the body.
+
+### Added
+
+- `kb_show {max_chars}` (and `GET /show?max_chars=`) to truncate huge documents for small context windows.
+- HTTP SSE response when `POST /mcp` is called with `Accept: text/event-stream`.
+- Shared protocol helpers (`src/kb_mcp/protocol.py`).
+- `install.sh` (uv → pipx → pip, optional `--systemd` unit), `deploy/kb-mcp.service`, `Makefile`, this review's
+  `USE-CASES.md` and `docs/{architecture,mcp,deployment,operations}.md`.
+- CI: ruff, coverage gate, `bash -n install.sh`, and a build step on Python 3.10–3.13.
+
+### Coverage
+
+- **82 tests, 100 % statement coverage** (was 51 tests / 80 %), including every CLI subcommand, both MCP transports,
+  all REST routes, protocol edge cases and the failure modes (corrupt index, unreadable files, bad chunking).
+
+## 0.2.0 — 2026-12-12
+
+
+Deletions and a dashboard.
+
+### Added
+
+- **`KB.delete()` / `POST /delete` / `kb-mcp delete <id>`** — remove one document, token-gated like `put`, with
+  proper status codes (403 bad token, 404 missing). Every deletion is audited to `<root>/_meta/pruned.jsonl`
+  (id, path, reason, timestamp); `GET /pruned` and `KB.pruned()` read the log back. The index rebuilds after a
+  delete, so search never returns a ghost. The MCP tool surface intentionally has **no** delete tool: removing
+  documents stays an operator action.
+- **Dashboard at `GET /` and `/ui`** — one self-contained HTML page (no build step, no CDN): document browser with
+  domain/tag filters and a view dialog, BM25 search with snippets, stat cards (docs, bytes, domains, tags, queries,
+  pruned, index build time), gaps, doctor problems and the recent-deletions log. Read-only until a write token is
+  entered (sessionStorage → `X-KB-Token`); delete requires a reason and writes to the audit log.
+- `GET /doctor` and extended `GET /stats` (`bytes`, `queries`, `pruned`).
+- `/health` and the MCP `initialize` response now report the version.
+
+### Tests
+
+51 tests: delete (auth, 404, audit, reindex), the delete/doctor/pruned/dashboard endpoints, CLI delete roundtrip,
+extended stats.
+
+## 0.1.1 — 2026-12-11
+
+Code review pass: correctness, safety and protocol fixes; 43 tests.
+
+### Fixed
+
+- **Path traversal in writes.** `kb_put` accepted an arbitrary frontmatter `id:` (`../../x`), which could write outside
+  the KB root. Ids are now validated (`[A-Za-z0-9][A-Za-z0-9._-]{0,127}`) and the resolved path is checked against the
+  root. `doctor` reports unsafe ids.
+- **Lookup by frontmatter id.** `show`/`put` only matched filenames, so a document whose `id:` differed from its file
+  name was unreachable by the id that `search` returns. Both now resolve frontmatter ids (and update the same file).
+- **CRLF frontmatter** was not parsed (Windows/git checkout); the parser normalises line endings first.
+- **Lost connections on error paths** in `search`, `_signature_matches` and `stats` — every SQLite connection is now
+  closed in `finally`; readers open with `PRAGMA query_only=1` so a read-only mount cannot create WAL files.
+- **Chunked request bodies.** Clients that send `Transfer-Encoding: chunked` (httpx, some MCP clients) got a 400; the
+  HTTP transport now reads chunked bodies.
+- **JSON-RPC notifications** were answered with a response instead of HTTP 202 / no stdio output; batches are supported.
+- **Unknown tools** returned a normal result; they now raise, which the transports map to `isError: true`.
+- **`POST /put` ignored the server token fallback** inconsistently: it now requires the request token only (the server
+  default token is used for MCP tool calls, where a header is not possible over stdio).
+- **Exact hit counts** when a query matches more than the 200-row scan cap.
+- **Diacritics**: tokenizer now uses `remove_diacritics 2` (`café` matches `cafe`).
+- CLI: `put` exits non-zero on failure, `--version`, `serve --token/--quiet`, readable errors when the index cannot be
+  written.
+- `kb_list` is capped (500) instead of returning an unbounded list.
+
+### Added
+
+- `assets/logo.svg`, `logo-dark.svg`, `favicon.svg` (+ PNG renders and a 1280×640 social preview).
+- 24 regression tests (43 total) covering every fix above, plus concurrency during reindex.

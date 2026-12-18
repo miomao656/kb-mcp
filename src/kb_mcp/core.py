@@ -1,0 +1,503 @@
+"""KB core: markdown store + SQLite FTS5 index + ranked search + query log.
+
+Markdown files are the source of truth. The FTS5 index is disposable and rebuilds
+itself lazily when the tree changes (mtime+size signature), so there is no daemon and
+no timer. Queries are logged so `gaps()` can show what agents searched for and did not
+find — that is the basis for curation.
+"""
+from __future__ import annotations
+
+import contextlib
+import hashlib
+import hmac
+import json
+import math
+import os
+import pathlib
+import re
+import sqlite3
+import threading
+import time
+
+from .frontmatter import as_list, parse
+
+SKIP_DIRS = {"_meta", "_sources", ".git", "_raw", "__pycache__"}
+_ID_OK = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+_SECRETISH = re.compile(
+    r"(?i)\b(password|passwd|secret|token|api[_-]?key|client[_-]?secret|private[_-]?key)\b"
+    r"\s*[:=]\s*['\"]?[A-Za-z0-9+/_\-\.]{16,}"
+)
+
+# Meta docs quote gap queries verbatim, so they satisfy an AND search even when nothing
+# documents the topic. They must never count as coverage, and they sort below real content.
+META_PREFIXES = ("kb-open-gaps", "kb-digest-")
+
+
+class KB:
+    """A directory of markdown documents, indexed for search.
+
+    Args:
+        root: documents directory (created on first write).
+        index_path: SQLite index location; defaults to ``<root>/_meta/index.db``.
+        token_file: file holding the write token; writes are disabled without it.
+        reindex_interval: seconds between staleness checks (default 30).
+        weights: (title, tags, hosts, body) BM25 weights.
+    """
+
+    def __init__(
+        self,
+        root: str | os.PathLike[str],
+        index_path: str | os.PathLike[str] | None = None,
+        token_file: str | os.PathLike[str] | None = None,
+        reindex_interval: float = 30.0,
+        weights: tuple[float, float, float, float] = (10.0, 5.0, 3.0, 1.0),
+    ) -> None:
+        self.root = pathlib.Path(root).expanduser().resolve()
+        self.meta = self.root / "_meta"
+        self.index_path = pathlib.Path(index_path) if index_path else self.meta / "index.db"
+        self.token_file = pathlib.Path(token_file) if token_file else self.meta / "token"
+        self.reindex_interval = reindex_interval
+        self.weights = weights
+        self._lock = threading.Lock()
+        self._check_at = 0.0
+        self._built = ""
+
+    # ---------------------------------------------------------------- documents
+    def _iter_paths(self):
+        if not self.root.is_dir():
+            return
+        for p in sorted(self.root.rglob("*.md")):
+            rel = p.relative_to(self.root)
+            if p.name == "INDEX.md" or any(part in SKIP_DIRS for part in rel.parts[:-1]):
+                continue
+            yield p
+
+    @staticmethod
+    def _doc(p: pathlib.Path, raw: str, root: pathlib.Path) -> dict:
+        fm, body = parse(raw)
+        rel = p.relative_to(root)
+        return {
+            "id": fm.get("id") or p.stem,
+            "title": fm.get("title") or p.stem,
+            "updated": fm.get("updated") or "",
+            "tags": [t.lower() for t in as_list(fm.get("tags"))],
+            "keywords": [k.lower() for k in as_list(fm.get("keywords"))],
+            "hosts": [h.lower() for h in as_list(fm.get("hosts"))],
+            "domain": rel.parts[0] if len(rel.parts) > 1 else "",
+            "path": str(rel),
+            "body": body,
+        }
+
+    def load(self) -> list[dict]:
+        """Read every document (the slow path; `search` uses the index)."""
+        docs = []
+        for p in self._iter_paths():
+            try:
+                raw = p.read_text(errors="replace")
+            except OSError:
+                continue
+            docs.append(self._doc(p, raw, self.root))
+        return docs
+
+    def _find(self, doc_id: str) -> pathlib.Path | None:
+        """Resolve a document id (frontmatter `id:` or relative path) to a file inside the root."""
+        if not doc_id:
+            return None
+        candidate = (self.root / doc_id).resolve()
+        if candidate.is_file() and candidate.suffix == ".md" and self._inside(candidate):
+            return candidate
+        for p in self._iter_paths():
+            if p.stem == doc_id or p.name == f"{doc_id}.md":
+                return p
+        # frontmatter id may differ from the filename: scan (ids are small, this is rare)
+        for p in self._iter_paths():
+            try:
+                fm, _ = parse(p.read_text(errors="replace"))
+            except OSError:
+                continue
+            if str(fm.get("id") or "").strip() == doc_id:
+                return p
+        return None
+
+    def _inside(self, path: pathlib.Path) -> bool:
+        try:
+            path.relative_to(self.root)
+            return True
+        except ValueError:
+            return False
+
+    def show(self, doc_id: str) -> dict | None:
+        p = self._find(doc_id)
+        if not p:
+            return None
+        try:
+            raw = p.read_text(errors="replace")
+        except OSError:
+            return None
+        return self._doc(p, raw, self.root)
+
+    def put(self, text: str, token: str | None = None) -> dict:
+        """Create/update one document. Requires the write token when one is configured."""
+        if not self._authorised(token):
+            return {"ok": False, "error": "writes disabled (no token file) or bad token"}
+        fm, _ = parse(text)
+        doc_id = str(fm.get("id") or "").strip()
+        if not doc_id:
+            return {"ok": False, "error": "frontmatter needs an `id:`"}
+        if not _ID_OK.match(doc_id):
+            return {"ok": False, "error": "id must match [A-Za-z0-9][A-Za-z0-9._-]{0,127}"}
+        existing = self._find(doc_id)
+        dest = existing if existing else (self.root / f"{doc_id}.md")
+        if not self._inside(dest.resolve()):
+            return {"ok": False, "error": "path escapes the KB root"}
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text(text)
+        self.reindex()
+        return {"ok": True, "id": doc_id, "path": str(dest.relative_to(self.root))}
+
+    def delete(self, doc_id: str, token: str | None = None, reason: str = "") -> dict:
+        """Remove one document. Requires the write token when one is configured.
+
+        Every deletion is audited to `<root>/_meta/pruned.jsonl` (id, path, reason, ts) —
+        the trace that makes a wrong delete recoverable from backups.
+        """
+        if not self._authorised(token):
+            return {"ok": False, "code": 403, "error": "writes disabled (no token file) or bad token"}
+        p = self._find(doc_id)
+        if not p or not p.is_file():
+            return {"ok": False, "code": 404, "error": f"not found: {doc_id}"}
+        rel = str(p.relative_to(self.root))
+        try:
+            p.unlink()
+        except OSError as exc:
+            return {"ok": False, "code": 500, "error": str(exc)}
+        self.reindex()
+        self._audit_delete(doc_id, rel, reason)
+        return {"ok": True, "id": doc_id, "path": rel}
+
+    def _audit_delete(self, doc_id: str, rel: str, reason: str) -> None:
+        try:
+            self.meta.mkdir(parents=True, exist_ok=True)
+            rec = {"id": doc_id, "path": rel, "reason": str(reason)[:500],
+                   "ts": time.strftime("%Y-%m-%dT%H:%M:%S%z")}
+            with open(self.meta / "pruned.jsonl", "a", encoding="utf-8") as fh:
+                fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
+        except OSError:
+            pass
+
+    def pruned(self, limit: int = 50) -> list[dict]:
+        """Recent deletions from the audit log, newest first."""
+        path = self.meta / "pruned.jsonl"
+        if not path.exists():
+            return []
+        try:
+            lines = path.read_text(errors="replace").splitlines()
+        except OSError:
+            return []
+        out = []
+        for line in lines[-max(1, int(limit)):]:
+            try:
+                out.append(json.loads(line))
+            except ValueError:
+                continue
+        out.reverse()
+        return out
+
+    def _authorised(self, token: str | None) -> bool:
+        try:
+            want = self.token_file.read_text(encoding="utf-8").strip()
+        except OSError:
+            return False
+        return bool(want and token and hmac.compare_digest(token, want))
+
+    # ---------------------------------------------------------------- index
+    def _signature(self) -> str:
+        parts = []
+        for p in self._iter_paths():
+            try:
+                st = p.stat()
+            except OSError:
+                continue
+            parts.append(f"{p}:{st.st_mtime_ns}:{st.st_size}")
+        return hashlib.sha1("\n".join(parts).encode()).hexdigest()
+
+    def _connect(self, path: pathlib.Path, readonly: bool = True) -> sqlite3.Connection:
+        db = sqlite3.connect(path, timeout=5.0)
+        if readonly:
+            db.execute("PRAGMA query_only=1")
+        return db
+
+    def reindex(self, force: bool = True) -> bool:
+        """Rebuild atomically when the tree changed. Returns True when rewritten."""
+        with self._lock:
+            sig = self._signature()
+            if not force and self._signature_matches(sig):
+                self._check_at = time.time()
+                return False
+            tmp = self.index_path.with_name(self.index_path.name + ".tmp")
+            for p in (tmp, pathlib.Path(f"{tmp}-wal"), pathlib.Path(f"{tmp}-shm")):
+                with contextlib.suppress(OSError):
+                    p.unlink()
+            self.index_path.parent.mkdir(parents=True, exist_ok=True)
+            db = sqlite3.connect(tmp)
+            try:
+                db.execute(
+                    "CREATE VIRTUAL TABLE docs USING fts5(id UNINDEXED, title, tags, hosts, body,"
+                    " tokenize=\"porter unicode61 remove_diacritics 2\")"
+                )
+                db.execute(
+                    "CREATE TABLE docmeta(id TEXT PRIMARY KEY, title TEXT, updated TEXT, domain TEXT,"
+                    " path TEXT, tags TEXT, hosts TEXT)"
+                )
+                db.execute("CREATE TABLE meta(k TEXT PRIMARY KEY, v TEXT)")
+                docs = self.load()
+                for d in docs:
+                    db.execute(
+                        "INSERT INTO docs(id,title,tags,hosts,body) VALUES (?,?,?,?,?)",
+                        (d["id"], d["title"], " ".join(d["tags"]), " ".join(d["hosts"]), d["body"]),
+                    )
+                    db.execute(
+                        "INSERT OR REPLACE INTO docmeta VALUES (?,?,?,?,?,?,?)",
+                        (d["id"], d["title"], d["updated"], d["domain"], d["path"],
+                         " ".join(d["tags"]), " ".join(d["hosts"])),
+                    )
+                built = time.strftime("%Y-%m-%dT%H:%M:%S")
+                db.execute("INSERT INTO meta VALUES('sig',?)", (sig,))
+                db.execute("INSERT INTO meta VALUES('built',?)", (built,))
+                db.commit()
+            finally:
+                db.close()
+            os.replace(tmp, self.index_path)
+            self._check_at, self._built = time.time(), built
+            return True
+
+    def _signature_matches(self, sig: str) -> bool:
+        if not self.index_path.exists():
+            return False
+        try:
+            db = self._connect(self.index_path)
+            try:
+                row = db.execute("SELECT v FROM meta WHERE k='sig'").fetchone()
+            finally:
+                db.close()
+            return bool(row and row[0] == sig)
+        except sqlite3.Error:
+            return False
+
+    def _maybe_reindex(self) -> None:
+        if time.time() - self._check_at < self.reindex_interval:
+            return
+        try:
+            self.reindex(force=False)
+        except (OSError, sqlite3.Error):
+            self._check_at = time.time()
+
+    # ---------------------------------------------------------------- search
+    @staticmethod
+    def _fts(terms: list[str], op: str = "AND") -> str:
+        """FTS5 match expression. Space-joined terms are AND; op="OR" relaxes it."""
+        return (" " if op == "AND" else " OR ").join('"' + t.replace('"', '""') + '"' for t in terms)
+
+    def search(
+        self,
+        query: str,
+        limit: int = 10,
+        tags: list[str] | None = None,
+        domain: str | None = None,
+        log: bool = True,
+        relax: bool = True,
+    ) -> dict:
+        """Ranked search over the index. Returns {"hits": [...], "n": N, "query": q}.
+
+        FTS5 reads space-joined terms as AND, so a multi-term question misses documents
+        that cover most but not all of them. ``relax`` retries with OR when AND matched
+        nothing outside the meta docs; pass ``relax=False`` when measuring coverage, so
+        a single-term overlap is not counted as an answer.
+        """
+        terms = [t for t in re.split(r"\s+", (query or "").strip().lower()) if t]
+        if not terms:
+            return {"query": query, "hits": [], "n": 0}
+        limit = max(0, int(limit))
+        self._maybe_reindex()
+        w = self.weights
+        where, extra = "", []
+        if domain:
+            where += " AND m.domain = ?"
+            extra.append(str(domain))
+        tags = [str(t).lower() for t in (tags or []) if str(t).strip()]
+        if tags:
+            where += " AND (" + " OR ".join(
+                "instr(' ' || m.tags || ' ', ?) > 0" for _ in tags) + ")"
+            extra.extend(" " + t + " " for t in tags)
+        sql = (
+            "SELECT d.id, d.title, m.updated, m.domain, m.tags, m.path,"
+            " snippet(docs, 4, '', '', '…', 12), bm25(docs, ?, ?, ?, ?)"
+            " FROM docs d JOIN docmeta m ON m.id = d.id WHERE docs MATCH ?" + where +
+            " ORDER BY bm25(docs, ?, ?, ?, ?) LIMIT 200"
+        )
+        count_sql = ("SELECT count(*) FROM docs d JOIN docmeta m ON m.id = d.id"
+                     " WHERE docs MATCH ?" + where)
+        params = (w[0], w[1], w[2], w[3], self._fts(terms)) + tuple(extra) + (w[0], w[1], w[2], w[3])
+        rows: list = []
+        exact_n = None
+        if self.index_path.exists():
+            try:
+                db = self._connect(self.index_path)
+                try:
+                    match_expr = self._fts(terms)
+                    rows = db.execute(sql, params).fetchall()
+                    covered = any(not str(r[0]).startswith(META_PREFIXES) for r in rows)
+                    if relax and len(terms) > 1 and not covered:
+                        # OR retry; bm25 still ranks docs matching more terms higher.
+                        match_expr = self._fts(terms, "OR")
+                        rows = db.execute(
+                            sql, params[:4] + (match_expr,) + params[5:]).fetchall()
+                    if len(rows) >= 200:
+                        # Count with the expression that actually produced the rows,
+                        # otherwise the total contradicts the hits on the relaxed path.
+                        exact_n = db.execute(count_sql, (match_expr,) + tuple(extra)).fetchone()[0]
+                finally:
+                    db.close()
+            except (OSError, sqlite3.Error):
+                rows = []
+        now = time.time()
+        hits = []
+        for doc_id, title, updated, dom, _tg, path, snip, score in rows:
+            adj = score
+            try:
+                age = max(0.0, (now - time.mktime(time.strptime(updated, "%Y-%m-%d"))) / 86400.0)
+                adj = score * (1.0 + 0.10 * math.exp(-age / 90.0))
+            except (ValueError, TypeError):
+                pass
+            hits.append({
+                "score": round(-adj, 3),
+                "id": doc_id,
+                "title": title or doc_id,
+                "updated": updated or "",
+                "domain": dom or "",
+                "path": path,
+                "snippet": (snip or "").strip(),
+            })
+        # Meta docs (gap lists, digests) go last: they quote queries verbatim and would
+        # otherwise lead the results for the very topic they say is undocumented.
+        hits.sort(key=lambda h: (h["id"].startswith(META_PREFIXES), -h["score"], h["id"]))
+        n = len(hits) if exact_n is None else exact_n
+        out = {"query": query, "hits": hits[:limit], "n": n}
+        if log:
+            self._log_query(query, out)
+        return out
+
+    def list(self, tag: str | None = None, domain: str | None = None) -> list[dict]:
+        docs = self.load()
+        if tag:
+            docs = [d for d in docs if tag.lower() in d["tags"]]
+        if domain:
+            docs = [d for d in docs if d["domain"] == domain]
+        return [{"id": d["id"], "title": d["title"], "updated": d["updated"],
+                 "domain": d["domain"], "path": d["path"], "tags": d["tags"]} for d in docs]
+
+    # ---------------------------------------------------------------- query log
+    @staticmethod
+    def _rotate(path: pathlib.Path, limit: int = 5 * 1024 * 1024) -> None:
+        with contextlib.suppress(OSError):
+            if path.exists() and path.stat().st_size > limit:
+                path.replace(path.with_name(path.name + ".1"))
+
+    def _log_query(self, query: str, out: dict) -> None:
+        try:
+            self.meta.mkdir(parents=True, exist_ok=True)
+            self._rotate(self.meta / "queries.jsonl")
+            rec = {"ts": time.strftime("%Y-%m-%dT%H:%M:%S%z"), "q": query, "n": out["n"],
+                   "top": [h["id"] for h in out["hits"][:3]]}
+            with open(self.meta / "queries.jsonl", "a", encoding="utf-8") as fh:
+                fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
+        except OSError:
+            pass
+
+    def gaps(self, days: int = 7) -> dict:
+        """Queries that matched nothing (documentation gaps) and frequent queries."""
+        cutoff = time.time() - max(0, days) * 86400
+        misses: dict[str, int] = {}
+        frequent: dict[str, int] = {}
+        path = self.meta / "queries.jsonl"
+        if path.exists():
+            try:
+                lines = path.read_text(errors="replace").splitlines()
+            except OSError:
+                lines = []
+            for line in lines:
+                try:
+                    rec = json.loads(line)
+                except ValueError:
+                    continue
+                q = str(rec.get("q") or "").strip().lower()
+                if not q:
+                    continue
+                try:
+                    ts = time.mktime(time.strptime(str(rec.get("ts", ""))[:19], "%Y-%m-%dT%H:%M:%S"))
+                except ValueError:
+                    ts = time.time()
+                if ts < cutoff:
+                    continue
+                frequent[q] = frequent.get(q, 0) + 1
+                if not rec.get("n"):
+                    misses[q] = misses.get(q, 0) + 1
+        return {
+            "days": days,
+            "misses": sorted(((c, q) for q, c in misses.items()), reverse=True)[:30],
+            "frequent": sorted(((c, q) for q, c in frequent.items()), reverse=True)[:30],
+        }
+
+    def stats(self) -> dict:
+        docs = self.load()
+        built = self._built
+        if not built and self.index_path.exists():
+            with contextlib.suppress(sqlite3.Error, OSError):
+                db = self._connect(self.index_path)
+                try:
+                    row = db.execute("SELECT v FROM meta WHERE k='built'").fetchone()
+                finally:
+                    db.close()
+                built = row[0] if row else ""
+        total_bytes = 0
+        for p in self._iter_paths():
+            with contextlib.suppress(OSError):
+                total_bytes += p.stat().st_size
+        queries = self._count_lines(self.meta / "queries.jsonl")
+        pruned = self._count_lines(self.meta / "pruned.jsonl")
+        return {
+            "docs": len(docs),
+            "bytes": total_bytes,
+            "queries": queries,
+            "pruned": pruned,
+            "root": str(self.root),
+            "index": str(self.index_path),
+            "index_exists": self.index_path.exists(),
+            "built": built,
+            "domains": sorted({d["domain"] for d in docs if d["domain"]}),
+            "tags": sorted({t for d in docs for t in d["tags"]}),
+        }
+
+    @staticmethod
+    def _count_lines(path: pathlib.Path) -> int:
+        try:
+            with open(path, "rb") as fh:
+                return sum(1 for line in fh if line.strip())
+        except OSError:
+            return 0
+
+    def doctor(self) -> list[str]:
+        """Problems a human should fix: duplicate ids, unsafe ids, secret-looking lines."""
+        problems = []
+        seen: dict[str, str] = {}
+        for d in self.load():
+            if not _ID_OK.match(d["id"]):
+                problems.append(f"unsafe id {d['id']!r} in {d['path']} (allowed: A-Za-z0-9._-)")
+            if d["id"] in seen:
+                problems.append(f"duplicate id {d['id']!r}: {seen[d['id']]} and {d['path']}")
+            seen[d["id"]] = d["path"]
+            for line in d["body"].splitlines():
+                if _SECRETISH.search(line):
+                    problems.append(f"possible secret in {d['path']}: {line.strip()[:60]}")
+                    break
+        return problems

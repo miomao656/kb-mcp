@@ -1,0 +1,69 @@
+# Architecture
+
+kb-mcp is deliberately small: **markdown files are the source of truth, the SQLite index is disposable**, and every
+consumer (stdio MCP, HTTP MCP, REST, CLI, dashboard) goes through the same `KB` object.
+
+```
+markdown tree (your docs, in git if you like)
+        │  read + parse frontmatter
+        ▼
+   KB(root) ──► SQLite FTS5 index  <root>/_meta/index.db   (derived, safe to delete)
+     │  │
+     │  ├── query log  <root>/_meta/queries.jsonl  → gaps()
+     │  └── delete audit <root>/_meta/pruned.jsonl → pruned()
+     ▼
+ tools (search/show/list/gaps/stats/put) ──► stdio MCP   (harness spawns it)
+                                         └─► HTTP: POST /mcp + REST + dashboard
+```
+
+## Documents
+
+- Any `*.md` under `KB_ROOT` is a document, except generated/hidden trees: `INDEX.md`, `_meta/`, `_sources/`,
+  `.git/`, `__pycache__/`.
+- Frontmatter is a small YAML subset: `id`, `title`, `updated`, `tags`, `keywords`, `hosts` (scalars or inline/block
+  lists). `id` is what agents cite; it may differ from the filename and is resolved in three passes: relative path,
+  filename/stem, then a frontmatter scan.
+- The body is stored verbatim and indexed column-wise: `title ×10`, `tags ×5`, `hosts ×3`, `body ×1`. The tokenizer
+  is `porter unicode61 remove_diacritics 2`, so `unslop`/`ümłaut` behave like their plain forms.
+
+## Index lifecycle
+
+1. `search`/`reindex` computes a signature over every document (`path:mtime_ns:size`) — cheap, no hashing of bodies.
+2. If the signature differs from `meta.sig` (and the check interval, 30 s, has elapsed), a **new index is built in a
+   temp file and atomically `os.replace`d** over the old one, so readers never see a half-built index.
+3. With `force=False` (the default for `kb-mcp reindex`) an unchanged tree is a no-op; `--force` always rebuilds.
+4. A corrupt index is treated as stale: it is rebuilt on the next search rather than raising.
+
+There is no daemon and no filesystem watcher. Worst case a freshly written document appears in search after 30 s, or
+immediately after an explicit `kb-mcp reindex`.
+
+## Ranking
+
+BM25 (FTS5, weighted as above) plus a small recency boost:
+
+```
+adjusted = bm25 * (1 + 0.10 * exp(-age_days / 90))
+```
+
+Scores are exposed as `score` (higher = better). The first 200 matches are read for snippets/boosts; if a query (or a
+tag/domain filter) can match more, a `count(*)` query supplies the exact `n`. Filters are applied in SQL, before the
+scan cap, so a rare tag cannot be buried behind common ones.
+
+## Concurrency and failure behaviour
+
+- One `KB` instance per process; index rebuilds take a lock, and SQLite connections are opened per read and closed
+  immediately (`PRAGMA query_only`). The HTTP server is threaded, so many agents can read concurrently.
+- Query logging and deletion auditing are best-effort: an I/O error there never fails the request, and both files are
+  rotated/appended line-wise.
+- Reads degrade quietly: an unreadable document is skipped, a corrupt index yields no hits, until the next successful
+  rebuild.
+
+## Security model
+
+- **Reads are open** (bind to `127.0.0.1` or a private interface; put auth in front if exposed).
+- **Writes require a token file** `<root>/_meta/token` (`chmod 600`). Without it `KB.put`/`KB.delete` refuse.
+- REST writes (`POST /put`, `POST /delete`) require `X-KB-Token`/`Bearer`; the `--token` server option is only a
+  fallback for the MCP `kb_put` tool over HTTP.
+- Writes cannot escape the root: ids are restricted to `[A-Za-z0-9][A-Za-z0-9._-]{0,127}` and resolved paths
+  (including symlinks) must stay inside `KB_ROOT`.
+- `doctor` flags duplicate ids, unsafe ids and lines that look like secrets; deletion is audited to `_meta/pruned.jsonl`.
