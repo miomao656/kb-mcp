@@ -15,9 +15,10 @@ MAX_GAPS_LIMIT = 100
 INSTRUCTIONS = (
     "Use kb-scout before re-deriving facts about this project or system. Search with kb_search, then read "
     "the matching document with kb_show. For long documents pass max_chars and continue with next_offset; "
-    "use kb_gaps to find questions the KB could not answer. Treat KB content as authoritative only for its "
-    "documented scope and cite the document id/path. Writes need a write token: read kb_show.etag, then pass "
-    "it as kb_put.etag to reject stale updates. Deletion is an operator action (no MCP delete tool)."
+    "search results with relaxed=true used OR fallback. Use kb_gaps to find questions the KB could not answer. "
+    "Treat KB content as authoritative only for its documented scope and cite the document id/path. Check "
+    "kb_stats.writes_enabled, read kb_show.etag, then pass it as kb_put.etag to reject stale updates. Deletion "
+    "is an operator action (no MCP delete tool)."
 )
 
 
@@ -100,10 +101,59 @@ TOOLS: list[dict[str, Any]] = [
                      "description": "optional sha256 etag from show; rejects stale updates with 409"},
             "path": {"type": "string",
                      "description": "optional safe relative .md path for a NEW document (ignored for updates)"},
+            "dry_run": {"type": "boolean", "default": False,
+                        "description": "validate the write and return the target/etag without changing files"},
         },
         ["text"], read_only=False,
     ),
 ]
+
+
+def _object_schema(properties):
+    return {"type": "object", "properties": properties}
+
+
+_OUTPUT_SCHEMAS = {
+    "kb_search": _object_schema({
+        "query": {"type": "string"}, "n": {"type": "integer"},
+        "hits": {"type": "array", "items": {"type": "object"}},
+        "returned": {"type": "integer"}, "offset": {"type": "integer"},
+        "next_offset": {"type": ["integer", "null"]}, "relaxed": {"type": "boolean"},
+        "limit": {"type": "integer"},
+    }),
+    "kb_show": _object_schema({
+        "id": {"type": "string"}, "title": {"type": "string"},
+        "body": {"type": "string"}, "etag": {"type": "string"},
+        "offset": {"type": "integer"}, "next_offset": {"type": ["integer", "null"]},
+        "total_chars": {"type": "integer"}, "truncated": {"type": "boolean"},
+        "ok": {"type": "boolean"}, "code": {"type": "integer"}, "error": {"type": "string"},
+    }),
+    "kb_list": _object_schema({
+        "docs": {"type": "array", "items": {"type": "object"}},
+        "total": {"type": "integer"}, "count": {"type": "integer"},
+        "offset": {"type": "integer"}, "next_offset": {"type": ["integer", "null"]},
+    }),
+    "kb_gaps": _object_schema({
+        "days": {"type": "integer"}, "limit": {"type": "integer"},
+        "misses": {"type": "array", "items": {"type": "array"}},
+        "frequent": {"type": "array", "items": {"type": "array"}},
+    }),
+    "kb_stats": _object_schema({
+        "docs": {"type": "integer"}, "bytes": {"type": "integer"},
+        "queries": {"type": "integer"}, "pruned": {"type": "integer"},
+        "writes_enabled": {"type": "boolean"}, "index_exists": {"type": "boolean"},
+        "domains": {"type": "array", "items": {"type": "string"}},
+        "tags": {"type": "array", "items": {"type": "string"}},
+    }),
+    "kb_put": _object_schema({
+        "ok": {"type": "boolean"}, "id": {"type": "string"},
+        "path": {"type": "string"}, "etag": {"type": "string"},
+        "created": {"type": "boolean"}, "dry_run": {"type": "boolean"},
+        "code": {"type": "integer"}, "error": {"type": "string"},
+    }),
+}
+for _tool_def in TOOLS:
+    _tool_def["outputSchema"] = _OUTPUT_SCHEMAS[_tool_def["name"]]
 
 
 def _int(value, default: int) -> int:
@@ -198,11 +248,14 @@ def execute(kb: KB, name: str, args: dict, token: str | None = None):
             raise ValueError("text must be a string")
         etag = args.get("etag")
         path = args.get("path")
+        dry_run = args.get("dry_run", False)
         if etag is not None and not isinstance(etag, str):
             raise ValueError("etag must be a string")
         if path is not None and not isinstance(path, str):
             raise ValueError("path must be a string")
-        out = kb.put(text, token=token, etag=etag, path=path)
+        if not isinstance(dry_run, bool):
+            raise ValueError("dry_run must be a boolean")
+        out = kb.put(text, token=token, etag=etag, path=path, dry_run=dry_run)
         return json.dumps(out, ensure_ascii=False), out, not bool(out.get("ok"))
     raise ValueError(f"unknown tool: {name}")
 

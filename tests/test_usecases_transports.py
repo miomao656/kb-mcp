@@ -44,9 +44,11 @@ def test_uc_stdio_initialize_tools_and_negotiation(vault):
     assert init["result"]["serverInfo"]["version"] != "0.1.1"      # version drift regression
     assert stdio_mod.handle(vault, {"id": 2, "method": "tools/list"}, None)["result"]["tools"]
     assert stdio_mod.handle(vault, {"id": 3, "method": "ping"}, None)["result"] == {}
-    for method, key in (("resources/list", "resources"), ("resources/templates/list", "resourceTemplates"),
-                        ("prompts/list", "prompts")):
-        assert stdio_mod.handle(vault, {"id": 4, "method": method}, None)["result"] == {key: []}
+    resources = stdio_mod.handle(vault, {"id": 4, "method": "resources/list"}, None)["result"]
+    assert resources["resources"] and all(r["uri"].startswith("kb://doc/") for r in resources["resources"])
+    templates = stdio_mod.handle(vault, {"id": 4, "method": "resources/templates/list"}, None)["result"]
+    assert templates["resourceTemplates"][0]["uriTemplate"] == "kb://doc/{id}"
+    assert stdio_mod.handle(vault, {"id": 4, "method": "prompts/list"}, None)["result"] == {"prompts": []}
 
 
 def test_uc_stdio_tool_call_and_errors(vault):
@@ -162,8 +164,8 @@ def test_uc_http_mcp_rpc(vault):
         status, res = post(base, "/mcp", {"jsonrpc": "2.0", "id": 1, "method": "initialize",
                                           "params": {"protocolVersion": "2025-03-26"}})
         assert status == 200 and res["result"]["protocolVersion"] == "2025-03-26"
-        assert post(base, "/mcp", {"jsonrpc": "2.0", "id": 2, "method": "resources/list"})[1
-        ]["result"] == {"resources": []}
+        listed = post(base, "/mcp", {"jsonrpc": "2.0", "id": 2, "method": "resources/list"})[1]
+        assert len(listed["result"]["resources"]) == 3
         assert post(base, "/mcp", {"jsonrpc": "2.0", "id": 3, "method": "tools/list"})[1]["result"]["tools"]
         assert post(base, "/mcp", {"jsonrpc": "2.0", "id": 4, "method": "ping"})[1]["result"] == {}
         assert post(base, "/mcp", {"jsonrpc": "2.0", "id": 5, "method": "unknown"})[1]["error"]["code"] == -32601

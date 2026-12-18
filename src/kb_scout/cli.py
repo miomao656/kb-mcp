@@ -7,6 +7,7 @@ import os
 import sys
 
 from . import __version__
+from . import harness as harness_mod
 from .core import KB
 
 
@@ -43,6 +44,8 @@ def main(argv: list[str] | None = None) -> int:
     put.add_argument("file", help="markdown file, or - for stdin")
     put.add_argument("--token", help="write token (env KB_TOKEN)")
     put.add_argument("--etag", help="only update when the current document has this sha256 etag")
+    put.add_argument("--path", help="relative .md path for a new document (ignored for updates)")
+    put.add_argument("--dry-run", action="store_true", help="validate and show target without writing")
 
     dl = sub.add_parser("delete", help="remove one document (audited to _meta/pruned.jsonl)")
     dl.add_argument("id")
@@ -65,6 +68,10 @@ def main(argv: list[str] | None = None) -> int:
     sv.add_argument("--quiet", action="store_true")
 
     sub.add_parser("mcp")
+
+    h = sub.add_parser("harness", help="print MCP setup for a harness")
+    h.add_argument("name", choices=harness_mod.HARNESSES)
+    h.add_argument("--command", default="kb-scout", help="installed command path")
 
     args = p.parse_args(argv)
     kb = build_kb(args)
@@ -111,7 +118,8 @@ def _run(kb: KB, args) -> int:
         else:
             with open(args.file, encoding="utf-8") as fh:
                 text = fh.read()
-        res = kb.put(text, token=args.token or os.environ.get("KB_TOKEN"), etag=args.etag)
+        res = kb.put(text, token=args.token or os.environ.get("KB_TOKEN"), etag=args.etag,
+                     path=args.path, dry_run=args.dry_run)
         print(json.dumps(res))
         return 0 if res.get("ok") else 1
     if args.cmd == "delete":
@@ -147,6 +155,11 @@ def _run(kb: KB, args) -> int:
         from .stdio import serve as serve_stdio
 
         serve_stdio(kb, token=os.environ.get("KB_TOKEN") or None)
+        return 0
+    if args.cmd == "harness":
+        root = args.root or os.environ.get("KB_ROOT") or os.path.expanduser("~/.kb")
+        print(json.dumps(harness_mod.render(args.name, root, args.command),
+                         indent=2, ensure_ascii=False))
         return 0
     return 2
 

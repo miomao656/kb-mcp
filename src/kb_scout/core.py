@@ -167,7 +167,7 @@ class KB:
                 tmp.unlink()
 
     def put(self, text: str, token: str | None = None, etag: str | None = None,
-            path: str | None = None) -> dict:
+            path: str | None = None, dry_run: bool = False) -> dict:
         """Create/update one document. Requires the write token when one is configured."""
         if not self._authorised(token):
             return {"ok": False, "code": 403,
@@ -208,6 +208,10 @@ class KB:
         if etag is not None and etag != current:
             return {"ok": False, "code": 409, "error": "etag mismatch",
                     "etag": current}
+        if dry_run:
+            return {"ok": True, "id": doc_id, "path": str(dest.relative_to(self.root)),
+                    "created": created, "dry_run": True,
+                    "etag": hashlib.sha256(text.encode("utf-8")).hexdigest()}
         try:
             dest.parent.mkdir(parents=True, exist_ok=True)
             self._atomic_write(dest, text)

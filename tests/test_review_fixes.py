@@ -158,6 +158,12 @@ def test_http_put_etag_and_invalid_fields(tmp_path):
         code, body = _post(base, "/put", {"text": DOC % ("x", "X", "n", "k", "body"),
                                           "etag": 3}, {"X-KB-Token": "secret"})
         assert code == 400 and body["ok"] is False
+        code, body = _post(base, "/put", {"text": DOC % ("x", "X", "n", "k", "body"),
+                                          "dry_run": "yes"}, {"X-KB-Token": "secret"})
+        assert code == 400 and body["ok"] is False
+        code, body = _post(base, "/put", {"text": DOC % ("x", "X", "n", "k", "body"),
+                                          "path": 3}, {"X-KB-Token": "secret"})
+        assert code == 400 and body["ok"] is False
         code, body = _post(base, "/put", {"text": 3}, {"X-KB-Token": "secret"})
         assert code == 400 and body["ok"] is False
         code, body = _post(base, "/put", {"text": DOC % ("x", "X", "n", "k", "body")},
@@ -287,7 +293,7 @@ def test_modern_protocol_discovery_and_stateless_tools(tmp_path):
     assert stdio_mod.handle(kb, {"id": 6, "method": "tools/list",
                                 "params": {"_meta": missing}}, None)["error"]["code"] == -32602
     assert stdio_mod.handle(kb, {"id": 7, "method": "resources/list",
-                                "params": {"_meta": MODERN_META}}, None)["result"]["resources"] == []
+                                "params": {"_meta": MODERN_META}}, None)["result"]["resources"]
     assert stdio_mod.handle(kb, {"id": 8, "method": "unknown",
                                 "params": {"_meta": MODERN_META}}, None)["error"]["code"] == -32601
     assert stdio_mod.handle(kb, {"method": "unknown",

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import sys
+from urllib.parse import quote, unquote
 
 from . import __version__
 from .core import KB
@@ -18,6 +19,7 @@ from .protocol import (
 from .tools import INSTRUCTIONS, TOOLS, execute
 
 SERVER = {"name": "kb-scout", "version": __version__}
+RESOURCE_PREFIX = "kb://doc/"
 
 
 class Writer:
@@ -55,8 +57,16 @@ def handle(kb: KB, msg: dict, token: str | None) -> dict | None:
             return rpc_error(mid, -32601, f"method not found: {method}")
         if method == "tools/list":
             result = {"tools": TOOLS}
-        elif isinstance(method, str) and method in ("resources/list", "resources/templates/list",
-                                                    "prompts/list"):
+        elif method == "resources/list":
+            result = _resource_listing(kb)
+        elif method == "resources/templates/list":
+            result = _resource_templates()
+        elif method == "resources/read":
+            content = _resource_read(kb, params)
+            if content is None:
+                return rpc_error(mid, -32602, "resource not found")
+            return {"jsonrpc": "2.0", "id": mid, "result": complete(content, SERVER)}
+        elif method == "prompts/list":
             result = empty_listing(method)
         elif method == "tools/call":
             result = _tool_result(kb, params, token)
@@ -69,10 +79,18 @@ def handle(kb: KB, msg: dict, token: str | None) -> dict | None:
     if method == "initialize":
         return {"jsonrpc": "2.0", "id": mid, "result": {
             "protocolVersion": negotiate(params.get("protocolVersion")),
-            "serverInfo": SERVER, "capabilities": {"tools": {}},
+            "serverInfo": SERVER, "capabilities": {"tools": {}, "resources": {}},
             "instructions": INSTRUCTIONS}}
-    if isinstance(method, str) and method in ("resources/list", "resources/templates/list",
-                                              "prompts/list"):
+    if method == "resources/list":
+        return {"jsonrpc": "2.0", "id": mid, "result": _resource_listing(kb)}
+    if method == "resources/templates/list":
+        return {"jsonrpc": "2.0", "id": mid, "result": _resource_templates()}
+    if method == "resources/read":
+        content = _resource_read(kb, params)
+        if content is None:
+            return rpc_error(mid, -32602, "resource not found")
+        return {"jsonrpc": "2.0", "id": mid, "result": content}
+    if method == "prompts/list":
         return {"jsonrpc": "2.0", "id": mid, "result": empty_listing(method)}
     if method == "ping":
         return {"jsonrpc": "2.0", "id": mid, "result": {}}
@@ -95,6 +113,32 @@ def _tool_result(kb: KB, params: dict, token: str | None) -> dict:
         return result
     except Exception as exc:  # keep the session alive on tool errors
         return {"content": [{"type": "text", "text": f"error: {exc}"}], "isError": True}
+
+
+def _resource_listing(kb: KB) -> dict:
+    return {"resources": [
+        {"uri": RESOURCE_PREFIX + quote(d["id"], safe=""), "name": d["id"],
+         "title": d["title"], "description": d.get("domain") or "kb-scout document",
+         "mimeType": "text/markdown"}
+        for d in kb.list()
+    ]}
+
+
+def _resource_templates() -> dict:
+    return {"resourceTemplates": [{
+        "uriTemplate": RESOURCE_PREFIX + "{id}", "name": "kb-scout document",
+        "description": "Read a kb-scout document by its id", "mimeType": "text/markdown",
+    }]}
+
+
+def _resource_read(kb: KB, params: dict) -> dict | None:
+    uri = params.get("uri")
+    if not isinstance(uri, str) or not uri.startswith(RESOURCE_PREFIX):
+        return None
+    doc = kb.show(unquote(uri[len(RESOURCE_PREFIX):]))
+    if not doc:
+        return None
+    return {"contents": [{"uri": uri, "mimeType": "text/markdown", "text": doc["body"]}]}
 
 
 def serve(kb: KB, token: str | None = None, stdin=None, stdout=None) -> None:

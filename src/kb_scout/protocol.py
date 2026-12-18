@@ -69,7 +69,8 @@ def complete(result: dict, server_info: dict) -> dict:
 
 
 def discover_result(server_info: dict, instructions: str | None = None) -> dict:
-    payload = {"supportedVersions": list(SUPPORTED), "capabilities": {"tools": {}},
+    payload = {"supportedVersions": list(SUPPORTED),
+               "capabilities": {"tools": {}, "resources": {}},
                "ttlMs": 3600000, "cacheScope": "public"}
     if instructions:
         payload["instructions"] = instructions

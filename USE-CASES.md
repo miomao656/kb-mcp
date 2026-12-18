@@ -3,7 +3,7 @@
 Scope: `kb-scout` is a **library** (`kb_scout.KB`), a **CLI** (`kb-scout …`), and a **server** (MCP over stdio and HTTP,
 plus a read-only dashboard). Every row below is either covered by a named test or explicitly out of scope.
 
-Verification for the whole table: `uv run pytest --cov=kb_scout --cov-branch` → **136 tests, 100 % statement / 99 % branch coverage**
+Verification for the whole table: `uv run pytest --cov=kb_scout --cov-branch` → **142 tests, 100 % statement / 99 % branch coverage**
 (`--cov-fail-under=95` in CI). Test names live in `tests/test_usecases.py`,
 `tests/test_usecases_transports.py`, `tests/test_usecases_edges.py` and the older focused modules.
 
@@ -105,6 +105,11 @@ Verification for the whole table: `uv run pytest --cov=kb_scout --cov-branch` �
 | U56 | `kb_list` returns a page object with total/next_offset and bounded default; `kb_gaps` has a limit | `execute` | `test_list_pagination_and_bounds`, `test_gaps_limit_and_stats_write_capability` |
 | U57 | `kb_put` supports safe new-document paths, reports created vs update, and rejects path conflicts | `KB.put`, `execute` | `test_put_path_created_conflict_and_update` |
 | U58 | `kb_stats` exposes write capability without leaking the token | `KB.stats` | `test_gaps_limit_and_stats_write_capability` |
+| U59 | Every tool publishes an `outputSchema` and returns matching `structuredContent` | `TOOLS`, `stdio` | `test_output_schemas_cover_real_results` |
+| U60 | `kb_put` dry-run validates target/etag without writing | `KB.put`, `execute` | `test_put_dry_run_validates_without_writing` |
+| U61 | Documents are exposed as `kb://doc/{id}` resources with list, template and read, including modern/legacy transports | `stdio` resource handlers | `test_resources_list_template_read_and_errors`, `test_uc_stdio_initialize_tools_and_negotiation` |
+| U62 | Harness setup helper prints correct DSH/pi/opencode/generic configuration | `harness.render`, CLI `harness` | `test_harness_helper_renders_configs`, `test_cli_harness_command` |
+| U63 | Instructions, SKILL and tool guidance stay consistent on search, continuation, gaps and writes | `INSTRUCTIONS`, `SKILL.md` | `test_guidance_is_consistent_across_instructions_and_skill` |
 
 ## 7. Explicitly out of scope (v0.2.x)
 

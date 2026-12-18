@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.6.0 — 2026-12-18
+
+### Added
+
+- `outputSchema` for every MCP tool, with structured success/error payloads and existing text blocks.
+- `kb_put` `dry_run` validation (target, created/update, etag) without touching the vault.
+- MCP resources: `resources/list`, `resources/templates/list` with `kb://doc/{id}`, and `resources/read`
+  for both modern and legacy transports; server capabilities advertise resources.
+- `kb-scout harness dsh|pi|opencode|generic` helper that prints copy-paste setup configuration/commands.
+- A guidance consistency test linking server instructions, `SKILL.md`, search relaxation, continuation,
+  gaps and write/etag guidance.
+
+### Documentation
+
+- README, MCP reference, use cases and changelog updated for resources, schemas, dry-run and the harness helper.
+
 ## 0.5.0 — 2026-12-18
 
 ### Added

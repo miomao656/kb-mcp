@@ -181,7 +181,15 @@ def make_handler(kb: KB, token: str | None = None):
                 if etag is not None and not isinstance(etag, str):
                     return self._json(400, {"ok": False, "code": 400,
                                             "error": "etag must be a string"})
-                res = kb.put(text, token=self._auth(), etag=etag)
+                dry_run = payload.get("dry_run", False)
+                if not isinstance(dry_run, bool):
+                    return self._json(400, {"ok": False, "code": 400,
+                                            "error": "dry_run must be a boolean"})
+                path = payload.get("path")
+                if path is not None and not isinstance(path, str):
+                    return self._json(400, {"ok": False, "code": 400,
+                                            "error": "path must be a string"})
+                res = kb.put(text, token=self._auth(), etag=etag, path=path, dry_run=dry_run)
                 return self._json(int(res.get("code") or (200 if res.get("ok") else 400)), res)
             if self.path == "/delete":
                 try:

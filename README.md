@@ -28,6 +28,8 @@ kb-scout --root ~/kb serve --port 8117      # MCP + REST + dashboard
 - **Ranked search** — FTS5 BM25 (`title ×10, tags ×5, hosts ×3, body ×1`) + recency boost, diacritic folding,
   tag/domain filters.
 - **MCP tools** — `kb_search`, `kb_show`, `kb_list`, `kb_gaps`, `kb_stats`, `kb_put` over stdio or `POST /mcp`.
+- **Docs as MCP resources** — `kb://doc/{id}` resource template/read support in addition to tools.
+- **Tool schemas** — `outputSchema` and `structuredContent` for all tools; `kb_put` dry-run validation.
 - **Harness-friendly MCP** — `initialize`/`server/discover` instructions, real `isError` failures, structured
   content, tool annotations, paged search/show/list results, and explicit AND/OR relaxation.
 - **Modern MCP** — dual-era support: `server/discover` and stateless `2026-07-28` requests, plus legacy
@@ -50,7 +52,7 @@ Or straight from the release / git:
 
 ```bash
 uv tool install "git+https://github.com/miomao656/kb-scout"
-python3 -m pip install --user https://github.com/miomao656/kb-scout/releases/download/v0.5.0/kb_scout-0.5.0-py3-none-any.whl
+python3 -m pip install --user https://github.com/miomao656/kb-scout/releases/download/v0.6.0/kb_scout-0.6.0-py3-none-any.whl
 ```
 
 Python 3.10+, stdlib only.
@@ -85,6 +87,8 @@ kb-scout --root ~/kb serve --port 8117         # MCP + REST + dashboard on :8117
 
 Tool names appear as `kb_search`/`kb_show` (or `mcp__kb__kb_search` in DSH).
 
+`kb-scout harness dsh|pi|opencode|generic` prints a copy-paste MCP setup snippet for the selected harness.
+
 ## Why kb-scout?
 
 `kb-scout` is for small, trustworthy, human-curated docs that agents need to find reliably on the machine that
@@ -114,7 +118,7 @@ system instead.
 | [docs/mcp.md](docs/mcp.md) | tools, JSON-RPC details, protocol negotiation, harness configs |
 | [docs/deployment.md](docs/deployment.md) | systemd, exposure/auth, backups, upgrades, Docker |
 | [docs/operations.md](docs/operations.md) | curation loop, deletion audit, performance, troubleshooting |
-| [USE-CASES.md](USE-CASES.md) | supported contract: 58 use cases → the test proving each |
+| [USE-CASES.md](USE-CASES.md) | supported contract: 63 use cases → the test proving each |
 | [CHANGELOG.md](CHANGELOG.md) | version history |
 
 Writes (opt-in): create `<root>/_meta/token`, then `kb-scout put`/`POST /put` (REST requires `X-KB-Token`).
@@ -124,7 +128,7 @@ The dashboard is read-only until a token is entered. Bind to localhost or put it
 ## Development
 
 ```bash
-uv run pytest --cov=kb_scout --cov-branch  # 136 tests, 100 % statement / 99 % branch (gate 95 %)
+uv run pytest --cov=kb_scout --cov-branch  # 142 tests, 100 % statement / 99 % branch (gate 95 %)
 uv run ruff check src tests
 bash -n install.sh
 ```

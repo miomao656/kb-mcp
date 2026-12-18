@@ -13,10 +13,10 @@ same on either.
 | `kb_list` | `tag`, `domain`, `limit` (100, max 500), `offset` (0) | JSON `{docs, total, count, offset, next_offset}` |
 | `kb_gaps` | `days` (7), `limit` (30, max 100) | JSON `{days, limit, misses:[[count, query]], frequent:[[count, query]]}` |
 | `kb_stats` | — | JSON: doc count, bytes, domains, tags, index path/build time, `writes_enabled`, query+prune counts |
-| `kb_put` | `text` (full markdown incl. frontmatter), `etag` (optional), `path` (optional, new docs only) | JSON `{ok, id, path, etag, created}` or `{ok:false, code, error}`; needs a write token; stale `etag` gives 409 |
+| `kb_put` | `text` (full markdown incl. frontmatter), `etag` (optional), `path` (optional, new docs only), `dry_run` (false) | JSON `{ok, id, path, etag, created}` or `{ok:false, code, error}`; needs a write token; stale `etag` gives 409 |
 
 Tool results carry `structuredContent` alongside the text block; every tool also has a `title` and
-`annotations` (`readOnlyHint` for read tools, `destructiveHint` for `kb_put`). Failures (missing document,
+`annotations` (`readOnlyHint` for read tools, `destructiveHint` for `kb_put`) and an `outputSchema`. Failures (missing document,
 refused write, invalid arguments) set `isError: true` and include a structured error payload. `initialize`
 and modern `server/discover` include the same concise `instructions` string telling agents how to search,
 continue long documents, read `kb_gaps`, and use ETag-protected writes.
@@ -26,6 +26,13 @@ the server retries with OR and returns `relaxed: true`. `n` is the total match c
 page size; use `offset`/`next_offset` to page. `kb_show` uses character offsets (`offset` and `next_offset`)
 and returns `total_chars` and `truncated`; `kb_put.path` is only used when creating a new document and must be
 a safe relative `.md` path under `KB_ROOT` (for example `ops/gateway.md`).
+
+`kb_put dry_run=true` validates the token, target path, existing-document conflict and ETag, then returns the
+target/created/etag without writing. Documents are also exposed as resources: `resources/list` returns
+`{resources:[{uri:"kb://doc/<id>",name,title,description,mimeType:"text/markdown"}]}`,
+`resources/templates/list` advertises `kb://doc/{id}`, and `resources/read` accepts
+`{"uri":"kb://doc/<id>"}` and returns `contents:[{uri,mimeType,text}]` (body). Both legacy and modern
+transports support these methods; server capabilities advertise `resources: {}`.
 
 There is deliberately **no delete tool**: removing documents is an operator action (`kb-scout delete`, `POST /delete`).
 
@@ -63,6 +70,8 @@ There is deliberately **no delete tool**: removing documents is an operator acti
 ```
 
 If the package is installed (`./install.sh`), use `{"command": "kb-scout", "args": ["--root", "/home/me/kb", "mcp"]}`.
+`kb-scout harness dsh|pi|opencode|generic` prints a copy-paste config/command for the selected harness
+without editing your files; the command uses the current `--root`/`KB_ROOT` and installed command path.
 Harness-specific notes:
 
 - **DSH**: mount through `@deepseek-ai/dsh-mcp-client` in `~/.dsh/cordis.patch.yml` with `serverName: kb`,
