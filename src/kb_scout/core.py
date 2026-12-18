@@ -728,10 +728,11 @@ class KB:
             state = (st.st_mtime_ns, st.st_size)
         except OSError:
             state = None
-        key = (state, days, limit)
+        now = time.time()
+        key = (state, days, limit, int(now // 60))
         if self._gaps_cache is not None and self._gaps_cache[0] == key:
             return self._gaps_cache[1]
-        cutoff = time.time() - max(0, days) * 86400
+        cutoff = now - max(0, days) * 86400
         misses: dict[str, int] = {}
         frequent: dict[str, int] = {}
         if path.exists():

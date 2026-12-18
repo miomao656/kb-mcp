@@ -56,7 +56,7 @@ Or straight from the release / git:
 
 ```bash
 uv tool install "git+https://github.com/miomao656/kb-scout"
-python3 -m pip install --user https://github.com/miomao656/kb-scout/releases/download/v0.8.0/kb_scout-0.8.0-py3-none-any.whl
+python3 -m pip install --user https://github.com/miomao656/kb-scout/releases/download/v1.0.0/kb_scout-1.0.0-py3-none-any.whl
 ```
 
 Python 3.10+, stdlib only.
@@ -122,8 +122,12 @@ system instead.
 | [docs/mcp.md](docs/mcp.md) | tools, JSON-RPC details, protocol negotiation, harness configs |
 | [docs/deployment.md](docs/deployment.md) | systemd, exposure/auth, backups, upgrades, Docker |
 | [docs/operations.md](docs/operations.md) | curation loop, deletion audit, performance, troubleshooting |
+| [docs/production.md](docs/production.md) | production checklist: permissions, exposure, services, backups/upgrades, capacity |
+| [docs/versioning.md](docs/versioning.md) | 1.x API compatibility, deprecation and release policy |
 | [USE-CASES.md](USE-CASES.md) | supported contract: 72 use cases → the test proving each |
 | [CHANGELOG.md](CHANGELOG.md) | version history |
+| [SECURITY.md](SECURITY.md) | threat model, reporting and exposure guidance |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | development, design rules and release checklist |
 
 Writes (opt-in): create `<root>/_meta/token`, then `kb-scout put`/`POST /put` (REST requires `X-KB-Token`).
 Pass `--etag` / `etag` / `If-Match` to make an update conditional on the current document version.

@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.0.0 — 2026-12-18
+
+### Production readiness
+
+- Declared the 1.x compatibility contract (`docs/versioning.md`) and added production operations/security/
+  contributing checklists (`docs/production.md`, `SECURITY.md`, `CONTRIBUTING.md`).
+- CI matrix includes Python 3.14; the build job smoke-tests installing the wheel and running `kb-scout --version`.
+- Added a time bucket to the `gaps` cache key so aging query gaps cannot stay cached indefinitely.
+- Frontend dashboard JavaScript syntax checked; harness/helper/docs and performance reports kept current.
+- All 0.1–0.8 usability, security, protocol and performance work is included in 1.0.0.
+
 ## 0.8.0 — 2026-12-18
 
 ### Performance

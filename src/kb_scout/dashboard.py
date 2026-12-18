@@ -311,6 +311,7 @@ async function loadGaps() {
 }
 
 function renderGaps(body) {
+  if (body && body.days !== undefined) $("gaps-sub").textContent = `last ${body.days} days`;
   const list = (items, empty) => items && items.length
     ? "<ul class='plain'>" + items.map(([c, q]) =>
         `<li><span class="c">${c}</span><span class="q">${esc(q)}</span></li>`).join("") + "</ul>"
