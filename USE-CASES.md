@@ -3,7 +3,7 @@
 Scope: `kb-scout` is a **library** (`kb_scout.KB`), a **CLI** (`kb-scout …`), and a **server** (MCP over stdio and HTTP,
 plus a read-only dashboard). Every row below is either covered by a named test or explicitly out of scope.
 
-Verification for the whole table: `uv run pytest --cov=kb_scout --cov-branch` → **149 tests, 100 % statement / 99 % branch coverage**
+Verification for the whole table: `uv run pytest --cov=kb_scout --cov-branch` → **151 tests, 98 % statement / 97 % branch coverage**
 (`--cov-fail-under=95` in CI). Test names live in `tests/test_usecases.py`,
 `tests/test_usecases_transports.py`, `tests/test_usecases_edges.py` and the older focused modules.
 
@@ -116,7 +116,9 @@ Verification for the whole table: `uv run pytest --cov=kb_scout --cov-branch` �
 | U67 | Dashboard `/overview` returns one snapshot; HTTP supports gzip and static ETag/304 | `http.Handler` | `test_overview_endpoint_gzip_and_static_etag` |
 | U68 | `/health` uses index count rather than listing documents | `KB.count`, `/health` | `test_health_uses_count` |
 | U69 | Corrupt/old index metadata recovery, invalid metadata and vanished indexed files fall back safely | fallback paths in `core.py` | `test_index_recovery_branches_and_bad_metadata`, `test_indexed_path_missing_file_falls_back` |
-| U70 | Index schema v2 rebuilds older indexes and preserves list/stats metadata | `INDEX_VERSION`, `docmeta` | `test_index_serves_list_stats_count_and_show_without_loading`, `test_stats_built_after_reindex` |
+| U70 | Index schema versioning rebuilds older indexes and preserves list/stats metadata | `INDEX_VERSION`, `docmeta` | `test_index_serves_list_stats_count_and_show_without_loading`, `test_stats_built_after_reindex` |
+| U71 | Incremental reindex updates changed/new/deleted docs without a full load; put/delete use it | `_try_incremental`, `reindex(force=False)` | `test_incremental_edit_add_put_delete_without_load`, `test_reindex_full_still_works_and_updates_docstat` |
+| U72 | Doctor cache key uses the index signature when a usable index exists, with file-signature fallback | `_doctor_key`, `doctor` | `test_doctor_cache_invalidates_on_document_change`, `test_index_recovery_branches_and_bad_metadata` |
 
 ## 7. Explicitly out of scope (v0.2.x)
 

@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.8.0 — 2026-12-18
+
+### Performance
+
+- Incremental index updates: `docstat` tracks each document's path/id/mtime/size, and
+  `reindex(force=False)` updates only changed/new/deleted documents transactionally. `put` and `delete`
+  use the incremental path when an index exists; missing/old/corrupt indexes and duplicate-id cases
+  fall back to the full rebuild. Index schema version is now 3.
+- `doctor` cache keys off the usable index signature (`meta.sig`) instead of statting every file,
+  falling back to file signatures without an index.
+
+### Documentation
+
+- README, architecture/use-case docs and performance note updated (151 tests, 98% statements / 97%
+  branch). Search top-k, SQLite read-connection pooling and buffered query logging remain optional
+  scale follow-ups.
+
 ## 0.7.0 — 2026-12-18
 
 ### Performance

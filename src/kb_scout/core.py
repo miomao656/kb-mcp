@@ -29,7 +29,7 @@ from .frontmatter import as_list, parse
 
 SKIP_DIRS = {"_meta", "_sources", ".git", "_raw", "__pycache__"}
 MAX_LOGGED_QUERY = 2000
-INDEX_VERSION = "2"
+INDEX_VERSION = "3"
 _ID_OK = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 _SECRETISH = re.compile(
     r"(?i)\b(password|passwd|secret|token|api[_-]?key|client[_-]?secret|private[_-]?key)\b"
@@ -69,7 +69,7 @@ class KB:
         self._lock = threading.Lock()
         self._check_at = 0.0
         self._built = ""
-        self._doctor_cache: tuple[str, list[str]] | None = None
+        self._doctor_cache: tuple[tuple, list[str]] | None = None
         self._gaps_cache: tuple[tuple, dict] | None = None
         self._pruned_cache: tuple[tuple, list[dict]] | None = None
 
@@ -244,7 +244,7 @@ class KB:
             self._atomic_write(dest, text)
         except OSError as exc:
             return {"ok": False, "code": 500, "error": str(exc)}
-        self.reindex()
+        self.reindex(force=False)
         return {"ok": True, "id": doc_id, "path": str(dest.relative_to(self.root)),
                 "created": created,
                 "etag": hashlib.sha256(text.encode("utf-8")).hexdigest()}
@@ -265,7 +265,7 @@ class KB:
             p.unlink()
         except OSError as exc:
             return {"ok": False, "code": 500, "error": str(exc)}
-        self.reindex()
+        self.reindex(force=False)
         self._audit_delete(doc_id, rel, reason)
         return {"ok": True, "id": doc_id, "path": rel}
 
@@ -358,6 +358,11 @@ class KB:
                 if not force and self._signature_matches(sig):
                     self._check_at = time.time()
                     return False
+                if not force:
+                    built = self._try_incremental(sig)
+                    if built is not None:
+                        self._check_at, self._built = time.time(), built
+                        return True
                 fd, tmp_name = tempfile.mkstemp(prefix=self.index_path.name + ".",
                                                 suffix=".tmp", dir=str(self.index_path.parent))
                 os.close(fd)
@@ -377,6 +382,9 @@ class KB:
                             " path TEXT, tags TEXT, hosts TEXT, tags_json TEXT, hosts_json TEXT,"
                             " size_bytes INTEGER)"
                         )
+                        db.execute(
+                            "CREATE TABLE docstat(path TEXT PRIMARY KEY, id TEXT, mtime_ns INTEGER, size INTEGER)"
+                        )
                         db.execute("CREATE TABLE meta(k TEXT PRIMARY KEY, v TEXT)")
                         docs = self.load()
                         for d in docs:
@@ -392,6 +400,15 @@ class KB:
                                  json.dumps(d["tags"], ensure_ascii=False),
                                  json.dumps(d["hosts"], ensure_ascii=False), d.get("size", 0)),
                             )
+                            try:
+                                st = (self.root / d["path"]).stat()
+                            except OSError:
+                                st = None
+                            db.execute(
+                                "INSERT OR REPLACE INTO docstat VALUES (?,?,?,?)",
+                                (d["path"], d["id"], st.st_mtime_ns if st else 0,
+                                 st.st_size if st else d.get("size", 0)),
+                            )
                         built = time.strftime("%Y-%m-%dT%H:%M:%S")
                         db.execute("INSERT INTO meta VALUES('sig',?)", (sig,))
                         db.execute("INSERT INTO meta VALUES('built',?)", (built,))
@@ -405,6 +422,91 @@ class KB:
                         tmp.unlink()
                 self._check_at, self._built = time.time(), built
                 return True
+
+    def _try_incremental(self, sig: str) -> str | None:
+        """Update changed documents in the existing index; return built time or None for full rebuild."""
+        if not self._index_usable():
+            return None
+        current: dict[str, tuple[int, int]] = {}
+        for p in self._iter_paths():
+            rel = str(p.relative_to(self.root))
+            try:
+                st = p.stat()
+            except OSError:
+                continue
+            current[rel] = (st.st_mtime_ns, st.st_size)
+        try:
+            db = sqlite3.connect(self.index_path, timeout=5.0)
+        except sqlite3.Error:
+            return None
+        try:
+            try:
+                old_rows = db.execute(
+                    "SELECT path, id, mtime_ns, size FROM docstat").fetchall()
+            except sqlite3.Error:
+                return None
+            old = {row[0]: (row[1], row[2], row[3]) for row in old_rows}
+            if len({v[0] for v in old.values()}) != len(old):
+                return None
+            removed = [path for path in old if path not in current]
+            changed = [path for path in current
+                       if path not in old or old[path][1] != current[path][0]
+                       or old[path][2] != current[path][1]]
+            newdocs = {}
+            for rel in changed:
+                p = self.root / rel
+                try:
+                    raw = p.read_text(encoding="utf-8", errors="replace")
+                    newdocs[rel] = self._doc(p, raw, self.root)
+                except OSError:
+                    continue
+            if not removed and not newdocs:
+                return None
+            ids = [old[path][0] for path in current
+                   if path in old and path not in newdocs]
+            ids += [d["id"] for d in newdocs.values()]
+            if len(ids) != len(set(ids)):
+                return None
+            try:
+                db.execute("BEGIN")
+                for path in removed:
+                    old_id = old[path][0]
+                    db.execute("DELETE FROM docs WHERE id=?", (old_id,))
+                    db.execute("DELETE FROM docmeta WHERE id=?", (old_id,))
+                    db.execute("DELETE FROM docstat WHERE path=?", (path,))
+                for path, d in newdocs.items():
+                    if path in old:
+                        old_id = old[path][0]
+                        db.execute("DELETE FROM docs WHERE id=?", (old_id,))
+                        db.execute("DELETE FROM docmeta WHERE id=?", (old_id,))
+                        db.execute("DELETE FROM docstat WHERE path=?", (path,))
+                    db.execute(
+                        "INSERT INTO docs(id,title,tags,hosts,body) VALUES (?,?,?,?,?)",
+                        (d["id"], d["title"], " ".join(d["tags"] + d["keywords"]),
+                         " ".join(d["hosts"]), d["body"]),
+                    )
+                    db.execute(
+                        "INSERT OR REPLACE INTO docmeta VALUES (?,?,?,?,?,?,?,?,?,?)",
+                        (d["id"], d["title"], d["updated"], d["domain"], d["path"],
+                         " ".join(d["tags"]), " ".join(d["hosts"]),
+                         json.dumps(d["tags"], ensure_ascii=False),
+                         json.dumps(d["hosts"], ensure_ascii=False), d.get("size", 0)),
+                    )
+                    db.execute(
+                        "INSERT OR REPLACE INTO docstat VALUES (?,?,?,?)",
+                        (path, d["id"], current[path][0], current[path][1]),
+                    )
+                built = time.strftime("%Y-%m-%dT%H:%M:%S")
+                db.execute("INSERT OR REPLACE INTO meta VALUES('sig',?)", (sig,))
+                db.execute("INSERT OR REPLACE INTO meta VALUES('built',?)", (built,))
+                db.execute("INSERT OR REPLACE INTO meta VALUES('schema',?)", (INDEX_VERSION,))
+                db.commit()
+            except sqlite3.Error:
+                db.rollback()
+                return None
+            return built
+        finally:
+            db.close()
 
     def _signature_matches(self, sig: str) -> bool:
         if not self.index_path.exists():
@@ -746,9 +848,9 @@ class KB:
 
     def doctor(self) -> list[str]:
         """Problems a human should fix: duplicate ids, unsafe ids, secret-looking lines."""
-        sig = self._signature()
+        key = self._doctor_key()
         with self._lock:
-            if self._doctor_cache is not None and self._doctor_cache[0] == sig:
+            if self._doctor_cache is not None and self._doctor_cache[0] == key:
                 return list(self._doctor_cache[1])
         problems = []
         seen: dict[str, str] = {}
@@ -763,5 +865,23 @@ class KB:
                     problems.append(f"possible secret in {d['path']}: {line.strip()[:60]}")
                     break
         with self._lock:
-            self._doctor_cache = (sig, problems)
+            self._doctor_cache = (key, problems)
         return problems
+
+    def _doctor_key(self):
+        # An up-to-date index already holds a cheap source signature; only stat files when
+        # there is no usable index (or the lazy interval has not run yet).
+        if self.index_path.exists():
+            self._maybe_reindex()
+            if self._index_usable():
+                try:
+                    db = self._connect(self.index_path)
+                    try:
+                        row = db.execute("SELECT v FROM meta WHERE k='sig'").fetchone()
+                    finally:
+                        db.close()
+                    if row and row[0]:
+                        return ("index", row[0])
+                except sqlite3.Error:
+                    pass
+        return ("files", self._signature())

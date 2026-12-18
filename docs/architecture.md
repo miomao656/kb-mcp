@@ -30,9 +30,12 @@ markdown tree (your docs, in git if you like)
 ## Index lifecycle
 
 1. `search`/`reindex` computes a signature over every document (`path:mtime_ns:size`) — cheap, no hashing of bodies.
-2. If the signature differs from `meta.sig` (and the check interval, 30 s, has elapsed), a **new index is built in a
-   temp file and atomically `os.replace`d** over the old one, so readers never see a half-built index.
-3. With `force=False` (the default for `kb-scout reindex`) an unchanged tree is a no-op; `--force` always rebuilds.
+2. If the signature differs from `meta.sig` (and the check interval, 30 s, has elapsed), the index is updated:
+   a full build writes a **new index in a temp file and atomically `os.replace`s** it; when a usable index and
+   `docstat` table exist, `force=False` instead updates only changed/new/removed documents in one SQLite
+   transaction (`put`/`delete` use this path). Duplicate ids, unreadable/absent docstat, or errors fall back
+   to the full rebuild.
+3. With `force=False` an unchanged tree is a no-op; `--force` always does a full rebuild.
 4. A corrupt index is treated as stale: it is rebuilt on the next search rather than raising. The disposable
    index is versioned (`INDEX_VERSION`) so older layouts are rebuilt safely.
 5. After an index exists, `list`, `count`, `stats` and frontmatter-id `show` read SQLite `docmeta` (which stores

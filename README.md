@@ -40,6 +40,8 @@ kb-scout --root ~/kb serve --port 8117      # MCP + REST + dashboard
   updates with 409, and a cross-process index lock.
 - **Fast read APIs** — index-backed list/stats/count/frontmatter-id lookup, cached doctor/gaps/pruned,
   a dashboard `/overview` snapshot, HTTP/1.1 keep-alive, gzip and static ETag/304.
+- **Incremental indexing** — edits/puts/deletes update changed docs transactionally using `docstat`
+  instead of rebuilding the whole index; a full rebuild remains the explicit/fallback path.
 - **Fast** — ~0.08 s rebuild for 300 docs, single-digit-ms HTTP search, no dependencies.
 
 ## Install
@@ -54,7 +56,7 @@ Or straight from the release / git:
 
 ```bash
 uv tool install "git+https://github.com/miomao656/kb-scout"
-python3 -m pip install --user https://github.com/miomao656/kb-scout/releases/download/v0.7.0/kb_scout-0.7.0-py3-none-any.whl
+python3 -m pip install --user https://github.com/miomao656/kb-scout/releases/download/v0.8.0/kb_scout-0.8.0-py3-none-any.whl
 ```
 
 Python 3.10+, stdlib only.
@@ -120,7 +122,7 @@ system instead.
 | [docs/mcp.md](docs/mcp.md) | tools, JSON-RPC details, protocol negotiation, harness configs |
 | [docs/deployment.md](docs/deployment.md) | systemd, exposure/auth, backups, upgrades, Docker |
 | [docs/operations.md](docs/operations.md) | curation loop, deletion audit, performance, troubleshooting |
-| [USE-CASES.md](USE-CASES.md) | supported contract: 70 use cases → the test proving each |
+| [USE-CASES.md](USE-CASES.md) | supported contract: 72 use cases → the test proving each |
 | [CHANGELOG.md](CHANGELOG.md) | version history |
 
 Writes (opt-in): create `<root>/_meta/token`, then `kb-scout put`/`POST /put` (REST requires `X-KB-Token`).
@@ -130,7 +132,7 @@ The dashboard is read-only until a token is entered. Bind to localhost or put it
 ## Development
 
 ```bash
-uv run pytest --cov=kb_scout --cov-branch  # 149 tests, 100 % statement / 99 % branch (gate 95 %)
+uv run pytest --cov=kb_scout --cov-branch  # 151 tests, 98 % statement / 97 % branch (gate 95 %)
 uv run ruff check src tests
 bash -n install.sh
 ```

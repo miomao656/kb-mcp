@@ -4,4 +4,4 @@ from __future__ import annotations
 from .core import KB
 
 __all__ = ["KB"]
-__version__ = "0.7.0"
+__version__ = "0.8.0"

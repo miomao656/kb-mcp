@@ -7,6 +7,7 @@ import urllib.request
 from http.server import ThreadingHTTPServer
 
 from kb_scout import KB
+from kb_scout.core import INDEX_VERSION
 from kb_scout.http import make_handler
 
 
@@ -151,7 +152,7 @@ def test_index_recovery_branches_and_bad_metadata(tmp_path, monkeypatch):
 
                 class Result:
                     def __init__(self):
-                        self.value = "2"
+                        self.value = INDEX_VERSION
                     def fetchone(self):
                         return Row(self.value)
 
