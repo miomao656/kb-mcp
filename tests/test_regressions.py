@@ -58,7 +58,8 @@ def test_show_by_relative_path(tmp_path):
 
 def test_empty_query_returns_nothing(tmp_path):
     kb = _vault(tmp_path)
-    assert kb.search("   ") == {"query": "   ", "hits": [], "n": 0}
+    assert kb.search("   ") == {"query": "   ", "hits": [], "n": 0, "returned": 0,
+                                "offset": 0, "next_offset": None, "relaxed": False}
     assert kb.search("x", limit=0)["hits"] == []
 
 
@@ -100,7 +101,7 @@ def test_list_cap(tmp_path):
     for i in range(3):
         (kb.root / f"x{i}.md").write_text(f"---\nid: x{i}\ntitle: X{i}\n---\n\nb")
     out = json.loads(dispatch(kb, "kb_list", {"limit": 2}))
-    assert len(out) == 2 and LIST_CAP >= 500
+    assert len(out["docs"]) == 2 and out["total"] == 4 and LIST_CAP >= 500
 
 
 # ---------------------------------------------------------------- stdio

@@ -166,7 +166,8 @@ class KB:
             with contextlib.suppress(OSError):
                 tmp.unlink()
 
-    def put(self, text: str, token: str | None = None, etag: str | None = None) -> dict:
+    def put(self, text: str, token: str | None = None, etag: str | None = None,
+            path: str | None = None) -> dict:
         """Create/update one document. Requires the write token when one is configured."""
         if not self._authorised(token):
             return {"ok": False, "code": 403,
@@ -179,7 +180,21 @@ class KB:
             return {"ok": False, "code": 400,
                     "error": "id must match [A-Za-z0-9][A-Za-z0-9._-]{0,127}"}
         existing = self._find(doc_id)
-        dest = existing if existing else (self.root / f"{doc_id}.md")
+        created = existing is None
+        if existing is not None:
+            dest = existing
+        elif path:
+            rel = pathlib.Path(str(path))
+            if (rel.is_absolute() or ".." in rel.parts or not rel.parts
+                    or rel.suffix != ".md"):
+                return {"ok": False, "code": 400,
+                        "error": "path must be a relative .md path inside the KB root"}
+            dest = self.root / rel
+            if dest.exists():
+                return {"ok": False, "code": 409,
+                        "error": "a different document already exists at that path"}
+        else:
+            dest = self.root / f"{doc_id}.md"
         if not self._inside(dest.resolve()):
             return {"ok": False, "code": 400, "error": "path escapes the KB root"}
         current = None
@@ -200,6 +215,7 @@ class KB:
             return {"ok": False, "code": 500, "error": str(exc)}
         self.reindex()
         return {"ok": True, "id": doc_id, "path": str(dest.relative_to(self.root)),
+                "created": created,
                 "etag": hashlib.sha256(text.encode("utf-8")).hexdigest()}
 
     def delete(self, doc_id: str, token: str | None = None, reason: str = "") -> dict:
@@ -377,6 +393,8 @@ class KB:
         domain: str | None = None,
         log: bool = True,
         relax: bool = True,
+        host: str | None = None,
+        offset: int = 0,
     ) -> dict:
         """Ranked search over the index. Returns {"hits": [...], "n": N, "query": q}.
 
@@ -386,9 +404,11 @@ class KB:
         a single-term overlap is not counted as an answer.
         """
         terms = [t for t in re.split(r"\s+", (query or "").strip().lower()) if t]
-        if not terms:
-            return {"query": query, "hits": [], "n": 0}
         limit = max(0, int(limit))
+        offset = max(0, int(offset))
+        if not terms:
+            return {"query": query, "hits": [], "n": 0, "returned": 0,
+                    "offset": offset, "next_offset": None, "relaxed": False}
         self._maybe_reindex()
         w = self.weights
         where, extra = "", []
@@ -400,17 +420,22 @@ class KB:
             where += " AND (" + " OR ".join(
                 "instr(' ' || m.tags || ' ', ?) > 0" for _ in tags) + ")"
             extra.extend(" " + t + " " for t in tags)
+        if host:
+            where += " AND instr(' ' || m.hosts || ' ', ?) > 0"
+            extra.append(" " + str(host).lower() + " ")
+        fetch_limit = max(200, offset + limit)
         sql = (
             "SELECT d.id, d.title, m.updated, m.domain, m.tags, m.path,"
             " snippet(docs, 4, '', '', '…', 12), bm25(docs, ?, ?, ?, ?)"
             " FROM docs d JOIN docmeta m ON m.id = d.id WHERE docs MATCH ?" + where +
-            " ORDER BY bm25(docs, ?, ?, ?, ?) LIMIT 200"
+            f" ORDER BY bm25(docs, ?, ?, ?, ?) LIMIT {fetch_limit}"
         )
         count_sql = ("SELECT count(*) FROM docs d JOIN docmeta m ON m.id = d.id"
                      " WHERE docs MATCH ?" + where)
         params = (w[0], w[1], w[2], w[3], self._fts(terms)) + tuple(extra) + (w[0], w[1], w[2], w[3])
         rows: list = []
         exact_n = None
+        relaxed = False
         if self.index_path.exists():
             try:
                 db = self._connect(self.index_path)
@@ -421,9 +446,10 @@ class KB:
                     if relax and len(terms) > 1 and not covered:
                         # OR retry; bm25 still ranks docs matching more terms higher.
                         match_expr = self._fts(terms, "OR")
+                        relaxed = True
                         rows = db.execute(
                             sql, params[:4] + (match_expr,) + params[5:]).fetchall()
-                    if len(rows) >= 200:
+                    if len(rows) >= fetch_limit:
                         # Count with the expression that actually produced the rows,
                         # otherwise the total contradicts the hits on the relaxed path.
                         exact_n = db.execute(count_sql, (match_expr,) + tuple(extra)).fetchone()[0]
@@ -453,7 +479,10 @@ class KB:
         # otherwise lead the results for the very topic they say is undocumented.
         hits.sort(key=lambda h: (h["id"].startswith(META_PREFIXES), -h["score"], h["id"]))
         n = len(hits) if exact_n is None else exact_n
-        out = {"query": query, "hits": hits[:limit], "n": n}
+        window = hits[offset:offset + limit]
+        next_offset = offset + len(window) if offset + len(window) < n else None
+        out = {"query": query, "hits": window, "n": n, "returned": len(window),
+               "offset": offset, "next_offset": next_offset, "relaxed": relaxed}
         if log:
             self._log_query(query, out)
         return out
@@ -486,8 +515,9 @@ class KB:
         except OSError:
             pass
 
-    def gaps(self, days: int = 7) -> dict:
+    def gaps(self, days: int = 7, limit: int = 30) -> dict:
         """Queries that matched nothing (documentation gaps) and frequent queries."""
+        limit = max(0, int(limit))
         cutoff = time.time() - max(0, days) * 86400
         misses: dict[str, int] = {}
         frequent: dict[str, int] = {}
@@ -518,8 +548,9 @@ class KB:
                     misses[q] = misses.get(q, 0) + 1
         return {
             "days": days,
-            "misses": sorted(((c, q) for q, c in misses.items()), reverse=True)[:30],
-            "frequent": sorted(((c, q) for q, c in frequent.items()), reverse=True)[:30],
+            "misses": sorted(((c, q) for q, c in misses.items()), reverse=True)[:limit],
+            "frequent": sorted(((c, q) for q, c in frequent.items()), reverse=True)[:limit],
+            "limit": limit,
         }
 
     def stats(self) -> dict:
@@ -547,10 +578,17 @@ class KB:
             "root": str(self.root),
             "index": str(self.index_path),
             "index_exists": self.index_path.exists(),
+            "writes_enabled": self._write_enabled(),
             "built": built,
             "domains": sorted({d["domain"] for d in docs if d["domain"]}),
             "tags": sorted({t for d in docs for t in d["tags"]}),
         }
+
+    def _write_enabled(self) -> bool:
+        try:
+            return bool(self.token_file.read_text(encoding="utf-8").strip())
+        except OSError:
+            return False
 
     @staticmethod
     def _count_lines(path: pathlib.Path) -> int:

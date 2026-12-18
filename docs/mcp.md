@@ -8,12 +8,24 @@ same on either.
 
 | tool | arguments | result |
 |---|---|---|
-| `kb_search` | `query` (required), `limit` (8), `tags` (array), `domain` | JSON `{query, n, hits:[{id,title,updated,domain,path,snippet,score}]}` |
-| `kb_show` | `id` (required), `max_chars` (0 = full) | markdown: title, metadata JSON (including `etag`), body (optionally truncated) |
-| `kb_list` | `tag`, `domain`, `limit` (500) | JSON array `[{id,title,updated,domain,path,tags}]` |
-| `kb_gaps` | `days` (7) | JSON `{days, misses:[[count, query]], frequent:[[count, query]]}` |
-| `kb_stats` | — | JSON: doc count, bytes, domains, tags, index path/build time, query+prune counts |
-| `kb_put` | `text` (full markdown incl. frontmatter), optional `etag` | JSON `{ok, id, path, etag}` or `{ok:false, code, error}`; needs a write token; stale `etag` gives 409 |
+| `kb_search` | `query` (required), `limit` (8, max 50), `offset` (0), `tags`, `domain`, `host`, `relax` (true) | JSON `{query, n, hits, returned, offset, next_offset, relaxed, limit}` |
+| `kb_show` | `id` (required), `max_chars` (0 = to end), `offset` (0) | markdown title/metadata/body plus structured `{...,etag,body,offset,next_offset,total_chars,truncated}` |
+| `kb_list` | `tag`, `domain`, `limit` (100, max 500), `offset` (0) | JSON `{docs, total, count, offset, next_offset}` |
+| `kb_gaps` | `days` (7), `limit` (30, max 100) | JSON `{days, limit, misses:[[count, query]], frequent:[[count, query]]}` |
+| `kb_stats` | — | JSON: doc count, bytes, domains, tags, index path/build time, `writes_enabled`, query+prune counts |
+| `kb_put` | `text` (full markdown incl. frontmatter), `etag` (optional), `path` (optional, new docs only) | JSON `{ok, id, path, etag, created}` or `{ok:false, code, error}`; needs a write token; stale `etag` gives 409 |
+
+Tool results carry `structuredContent` alongside the text block; every tool also has a `title` and
+`annotations` (`readOnlyHint` for read tools, `destructiveHint` for `kb_put`). Failures (missing document,
+refused write, invalid arguments) set `isError: true` and include a structured error payload. `initialize`
+and modern `server/discover` include the same concise `instructions` string telling agents how to search,
+continue long documents, read `kb_gaps`, and use ETag-protected writes.
+
+Search terms are ANDed for coverage; when no non-meta document matches all terms and `relax` is true,
+the server retries with OR and returns `relaxed: true`. `n` is the total match count; `returned` is the
+page size; use `offset`/`next_offset` to page. `kb_show` uses character offsets (`offset` and `next_offset`)
+and returns `total_chars` and `truncated`; `kb_put.path` is only used when creating a new document and must be
+a safe relative `.md` path under `KB_ROOT` (for example `ops/gateway.md`).
 
 There is deliberately **no delete tool**: removing documents is an operator action (`kb-scout delete`, `POST /delete`).
 

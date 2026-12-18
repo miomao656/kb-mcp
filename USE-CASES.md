@@ -3,7 +3,7 @@
 Scope: `kb-scout` is a **library** (`kb_scout.KB`), a **CLI** (`kb-scout …`), and a **server** (MCP over stdio and HTTP,
 plus a read-only dashboard). Every row below is either covered by a named test or explicitly out of scope.
 
-Verification for the whole table: `uv run pytest --cov=kb_scout --cov-branch` → **128 tests, 100 % statement / 99 % branch coverage**
+Verification for the whole table: `uv run pytest --cov=kb_scout --cov-branch` → **136 tests, 100 % statement / 99 % branch coverage**
 (`--cov-fail-under=95` in CI). Test names live in `tests/test_usecases.py`,
 `tests/test_usecases_transports.py`, `tests/test_usecases_edges.py` and the older focused modules.
 
@@ -99,6 +99,12 @@ Verification for the whole table: `uv run pytest --cov=kb_scout --cov-branch` �
 | U50 | Cross-process index serialization, keywords indexing, bounded query logging | `_file_lock`, `reindex`, `_log_query` | `test_keywords_are_searchable`, `test_query_log_is_bounded` |
 | U51 | Modern MCP `2026-07-28` discovery/stateless tools while legacy initialize clients still work | `protocol.py`, shared `stdio` handler, HTTP header validation | `test_modern_protocol_discovery_and_stateless_tools`, `test_http_modern_protocol_header_and_result_type` |
 | U52 | `GET /show max_chars`, PUT status codes, malformed-field and log-record robustness | `http.py`, `core.gaps/pruned` | `test_http_show_max_chars_and_write_statuses`, `test_gaps_and_pruned_ignore_non_object_json`, `test_put_io_errors_are_returned` |
+| U53 | Search reports AND/OR relaxation, supports offset pagination, host filter and a bounded limit | `KB.search`, `kb_search` | `test_search_relax_offset_host_and_limit_contract` |
+| U54 | `kb_show` supports offset continuation with total/truncated metadata and structured content | `execute`, `_slice_body` | `test_show_offset_continuation_and_structured_content` |
+| U55 | JSON tools expose structured content, annotations and real error flags; instructions are sent at mount | `tools.execute`, `stdio.handle` | `test_instructions_are_in_initialize_and_modern_discover`, `test_tool_errors_set_is_error_and_structured_content`, `test_tool_annotations_and_argument_validation` |
+| U56 | `kb_list` returns a page object with total/next_offset and bounded default; `kb_gaps` has a limit | `execute` | `test_list_pagination_and_bounds`, `test_gaps_limit_and_stats_write_capability` |
+| U57 | `kb_put` supports safe new-document paths, reports created vs update, and rejects path conflicts | `KB.put`, `execute` | `test_put_path_created_conflict_and_update` |
+| U58 | `kb_stats` exposes write capability without leaking the token | `KB.stats` | `test_gaps_limit_and_stats_write_capability` |
 
 ## 7. Explicitly out of scope (v0.2.x)
 

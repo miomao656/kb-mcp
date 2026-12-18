@@ -68,9 +68,12 @@ def complete(result: dict, server_info: dict) -> dict:
     return out
 
 
-def discover_result(server_info: dict) -> dict:
-    return complete({"supportedVersions": list(SUPPORTED), "capabilities": {"tools": {}},
-                     "ttlMs": 3600000, "cacheScope": "public"}, server_info)
+def discover_result(server_info: dict, instructions: str | None = None) -> dict:
+    payload = {"supportedVersions": list(SUPPORTED), "capabilities": {"tools": {}},
+               "ttlMs": 3600000, "cacheScope": "public"}
+    if instructions:
+        payload["instructions"] = instructions
+    return complete(payload, server_info)
 
 
 def rpc_error(mid, code: int, message: str, data: dict | None = None) -> dict:

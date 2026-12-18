@@ -112,7 +112,8 @@ def make_handler(kb: KB, token: str | None = None):
                 tags = [t for v in q.get("tags", []) for t in v.split(",") if t]
                 return self._json(200, kb.search(one("q", ""), limit=_int(one("limit"), 10),
                                                  tags=tags or None, domain=one("domain"),
-                                                 relax=one("relax") != "0"))
+                                                 relax=one("relax") != "0",
+                                                 host=one("host"), offset=_int(one("offset"), 0)))
             if u.path == "/show":
                 doc = kb.show(one("id", ""))
                 if not doc:

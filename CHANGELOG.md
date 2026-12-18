@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.5.0 — 2026-12-18
+
+### Added
+
+- MCP harness guidance: the same concise instructions now ship in legacy `initialize` and modern
+  `server/discover` responses.
+- Real MCP error semantics: missing documents, refused writes and invalid tool arguments set
+  `isError: true` with structured error payloads; all tool results include `structuredContent` and
+  tools carry titles/annotations.
+- `kb_search` now exposes `relax`, reports `relaxed`, supports `offset`/`next_offset`, a `host`
+  filter and a bounded limit; results include `returned`, `limit` and `offset`.
+- `kb_show` supports character `offset` continuation with `next_offset`, `total_chars` and
+  `truncated`; `kb_list` returns `{docs,total,count,offset,next_offset}` with a bounded default;
+  `kb_gaps` accepts `limit`.
+- `kb_put` accepts an optional safe relative `path` for new documents, reports `created`, and
+  `kb_stats` reports `writes_enabled`.
+
+### Documentation
+
+- Updated README, SKILL, MCP tool table, use cases and changelog for the harness-facing contract.
+
 ## 0.4.0 — 2026-12-18
 
 ### Changed

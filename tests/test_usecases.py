@@ -220,7 +220,8 @@ def test_uc_search_reports_exact_count_past_the_scan_limit(tmp_path):
 def test_uc_search_empty_query_and_zero_limit(tmp_path):
     kb = KB(tmp_path)
     write(tmp_path, "a.md", "a", body="word")
-    assert kb.search("   ") == {"query": "   ", "hits": [], "n": 0}
+    assert kb.search("   ") == {"query": "   ", "hits": [], "n": 0, "returned": 0,
+                                "offset": 0, "next_offset": None, "relaxed": False}
     assert kb.search("word", limit=0)["hits"] == []
 
 

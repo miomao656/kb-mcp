@@ -88,8 +88,8 @@ def test_uc_tools_cover_every_tool(vault):
     truncated = dispatch(vault, "kb_show", {"id": "gateway", "max_chars": 5})
     assert "truncated at 5" in truncated
     listed = json.loads(dispatch(vault, "kb_list", {"limit": 1}))
-    assert len(listed) == 1
-    assert [d["id"] for d in json.loads(dispatch(vault, "kb_list", {"domain": "ops"}))] == ["backup", "gateway"]
+    assert listed["count"] == 1 and listed["total"] == 3
+    assert [d["id"] for d in json.loads(dispatch(vault, "kb_list", {"domain": "ops"}))["docs"]] == ["backup", "gateway"]
     assert "misses" in json.loads(dispatch(vault, "kb_gaps", {"days": "bad"}))
     assert "docs" in json.loads(dispatch(vault, "kb_stats", {}))
     assert json.loads(dispatch(vault, "kb_put", {"text": DOC % ("new", "New", "ops", "x")}))["ok"] is False

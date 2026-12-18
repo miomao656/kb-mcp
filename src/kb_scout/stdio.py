@@ -15,7 +15,7 @@ from .protocol import (
     rpc_error,
     validate_modern,
 )
-from .tools import TOOLS, dispatch
+from .tools import INSTRUCTIONS, TOOLS, execute
 
 SERVER = {"name": "kb-scout", "version": __version__}
 
@@ -49,7 +49,8 @@ def handle(kb: KB, msg: dict, token: str | None) -> dict | None:
         if err:
             return rpc_error(mid, err["code"], err["message"], err.get("data"))
         if method == "server/discover":
-            return {"jsonrpc": "2.0", "id": mid, "result": discover_result(SERVER)}
+            return {"jsonrpc": "2.0", "id": mid,
+                    "result": discover_result(SERVER, INSTRUCTIONS)}
         if method in ("initialize", "ping"):
             return rpc_error(mid, -32601, f"method not found: {method}")
         if method == "tools/list":
@@ -68,7 +69,8 @@ def handle(kb: KB, msg: dict, token: str | None) -> dict | None:
     if method == "initialize":
         return {"jsonrpc": "2.0", "id": mid, "result": {
             "protocolVersion": negotiate(params.get("protocolVersion")),
-            "serverInfo": SERVER, "capabilities": {"tools": {}}}}
+            "serverInfo": SERVER, "capabilities": {"tools": {}},
+            "instructions": INSTRUCTIONS}}
     if isinstance(method, str) and method in ("resources/list", "resources/templates/list",
                                               "prompts/list"):
         return {"jsonrpc": "2.0", "id": mid, "result": empty_listing(method)}
@@ -86,8 +88,11 @@ def handle(kb: KB, msg: dict, token: str | None) -> dict | None:
 def _tool_result(kb: KB, params: dict, token: str | None) -> dict:
     name = params.get("name") or ""
     try:
-        text = dispatch(kb, name, params.get("arguments") or {}, token=token)
-        return {"content": [{"type": "text", "text": text}], "isError": False}
+        text, structured, is_error = execute(kb, name, params.get("arguments") or {}, token=token)
+        result = {"content": [{"type": "text", "text": text}], "isError": bool(is_error)}
+        if structured is not None:
+            result["structuredContent"] = structured
+        return result
     except Exception as exc:  # keep the session alive on tool errors
         return {"content": [{"type": "text", "text": f"error: {exc}"}], "isError": True}
 

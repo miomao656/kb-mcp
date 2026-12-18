@@ -163,5 +163,6 @@ def test_stats_extended(vault):
 
 def test_search_json_shape(vault):
     out = vault.search("gateway", limit=1)
-    assert set(out) == {"query", "hits", "n"} and len(out["hits"]) == 1
+    assert set(out) == {"query", "hits", "n", "returned", "offset", "next_offset",
+                        "relaxed"} and len(out["hits"]) == 1
     json.dumps(out)
